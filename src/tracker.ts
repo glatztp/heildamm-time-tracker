@@ -5,7 +5,6 @@ import { MIN_SESSION_DURATION } from "./constants";
 export class TimeTracker {
   private lastActivityTime: number = Date.now();
   private sessionStartTime: number = Date.now();
-  private hasRealActivitySinceLastRecord: boolean = false;
   private context: ContextService;
   private onEntryRecorded: (entry: TimeEntry) => void;
   private idleThresholdMs: number = 5 * 60 * 1000;
@@ -31,11 +30,6 @@ export class TimeTracker {
     if (timeSinceLastActivity > this.idleThresholdMs) {
       this.sessionStartTime = now;
       this.lastActivityTime = now;
-      this.hasRealActivitySinceLastRecord = false;
-      return;
-    }
-
-    if (!this.hasRealActivitySinceLastRecord) {
       return;
     }
 
@@ -55,18 +49,10 @@ export class TimeTracker {
 
     this.sessionStartTime = now;
     this.lastActivityTime = now;
-    this.hasRealActivitySinceLastRecord = false;
   }
 
   updateActivity(): void {
     this.lastActivityTime = Date.now();
-    this.hasRealActivitySinceLastRecord = true;
-  }
-
-  resetSession(): void {
-    this.sessionStartTime = Date.now();
-    this.lastActivityTime = Date.now();
-    this.hasRealActivitySinceLastRecord = false;
   }
 
   getSessionDuration(): number {

@@ -137,14 +137,12 @@ export class StorageService {
   }
 
   clearAllData(): void {
-    this.ensureDirectory();
-    const files = fs
-      .readdirSync(this.dataDir)
-      .filter((f) => f.endsWith(".json"));
-
-    files.forEach((file) => {
-      fs.unlinkSync(path.join(this.dataDir, file));
-    });
+    if (fs.existsSync(this.dataDir)) {
+      fs.rmSync(this.dataDir, { recursive: true, force: true });
+    }
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    this.backupService.clearCache();
+    this.backupService.initialize();
   }
 
   getBackupStats(): {

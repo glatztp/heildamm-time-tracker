@@ -19,6 +19,7 @@ export enum Commands {
   EXPORT_MARKDOWN = "heildamm-time-tracker.export-markdown",
   TOGGLE_STATUS_BAR = "heildamm-time-tracker.toggle-statusbar",
   ARCHAEOLOGY_REPORT = "heildamm-time-tracker.archaeology-report",
+  PRIVACY_AUDIT = "heildamm-time-tracker.privacy-audit",
 }
 
 export enum StatusMessages {

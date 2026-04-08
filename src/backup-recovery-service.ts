@@ -43,6 +43,10 @@ export class BackupRecoveryService {
     }
   }
 
+  clearCache(): void {
+    this.inMemoryCache.clear();
+  }
+
   backupDailyStats(dailyStats: DailyStats): void {
     this.initialize();
 

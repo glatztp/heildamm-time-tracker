@@ -8,6 +8,7 @@ import { StatsService } from "./stats";
 import { ExporterService } from "./exporter";
 import { TimeCommitAnalyzer } from "./time-commit-analyzer";
 import { WebviewPanel } from "./webview";
+import { PrivacyAuditService } from "./privacy-audit";
 import { TRACKING_INTERVAL_MS, Commands, StatusMessages } from "./constants";
 
 let tracker: TimeTracker;
@@ -17,6 +18,7 @@ let stats: StatsService;
 let exporter: ExporterService;
 let commitAnalyzer: TimeCommitAnalyzer;
 let webviewPanel: WebviewPanel;
+let privacyAudit: PrivacyAuditService;
 let activeTimer: NodeJS.Timeout | null = null;
 let lockTimer: NodeJS.Timeout | null = null;
 let statusBar: vscode.StatusBarItem;
@@ -280,6 +282,14 @@ function registerCommands(extensionContext: vscode.ExtensionContext): void {
         .then((doc) => vscode.window.showTextDocument(doc));
     }),
   );
+
+  extensionContext.subscriptions.push(
+    vscode.commands.registerCommand(Commands.PRIVACY_AUDIT, () => {
+      const report = privacyAudit.run();
+      webviewPanel.show(extensionContext.extensionUri);
+      webviewPanel.notifyPrivacyAudit(report);
+    }),
+  );
 }
 
 export function activate(extensionContext: vscode.ExtensionContext): void {
@@ -292,7 +302,8 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
   commitAnalyzer = new TimeCommitAnalyzer(workspacePath);
 
-  webviewPanel = new WebviewPanel(storage, stats);
+  privacyAudit = new PrivacyAuditService();
+  webviewPanel = new WebviewPanel(storage, stats, privacyAudit);
 
   const idleTimeMinutes =
     vscode.workspace
@@ -322,7 +333,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     extensionContext.subscriptions.push(
       vscode.window.onDidChangeWindowState((state) => {
         if (state.focused) {
-          tracker.resetSession();
+          tracker.updateActivity();
           startTracking();
         } else {
           stopTracking();
@@ -357,7 +368,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
   extensionContext.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       context.setActiveEditor(editor);
-      tracker.resetSession();
+      tracker.updateActivity();
     }),
   );
 
@@ -369,7 +380,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
 
   extensionContext.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(() => {
-      tracker.recordActivity();
+      tracker.updateActivity();
     }),
   );
 
