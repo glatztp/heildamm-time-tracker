@@ -96,7 +96,7 @@ A time widget appears in the status bar showing today's total tracked time. Clic
 
 ---
 
-## Software Archaeology 🔍
+## Software Archaeology 
 
 The "time-to-commit ratio" feature is what transforms Heildamm from a tracker into a **software archaeology tool**.
 
@@ -174,20 +174,6 @@ Daily JSON file: `YYYY-MM-DD.json`
 - `context.ts` - VS Code environment context
 - `stats.ts` - Analytics and metric calculations
 - `constants.ts` - Configuration and command definitions
-
----
-
-## Integration
-
-### With show-activity.js
-
-The extension data integrates with the project's git activity script:
-
-```bash
-pnpm activity
-```
-
-This command displays both git commits and VS Code time tracking in a unified report.
 
 ---
 
