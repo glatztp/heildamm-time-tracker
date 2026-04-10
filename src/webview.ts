@@ -18,7 +18,11 @@ export class WebviewPanel {
   private stats: StatsService;
   private privacyAudit: PrivacyAuditService;
 
-  constructor(storage: StorageService, stats: StatsService, privacyAudit: PrivacyAuditService) {
+  constructor(
+    storage: StorageService,
+    stats: StatsService,
+    privacyAudit: PrivacyAuditService,
+  ) {
     this.storage = storage;
     this.stats = stats;
     this.privacyAudit = privacyAudit;
@@ -559,26 +563,78 @@ canvas { display: block; width: 100% !important; }
 @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
 
 .privacy-row {
-  padding: 9px 12px; border-bottom: 1px solid var(--bdr);
+  padding: 11px 12px 10px; border-bottom: 1px solid var(--bdr);
   transition: background .1s; min-width: 0;
 }
 .privacy-row:last-child { border-bottom: none; }
 .privacy-row:hover { background: var(--p-lo); }
+
 .privacy-row-top {
-  display: flex; align-items: baseline;
-  justify-content: space-between; gap: 8px; margin-bottom: 4px;
+  display: flex; align-items: flex-start;
+  justify-content: space-between; gap: 10px; margin-bottom: 4px;
 }
-.privacy-ext-name { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.privacy-score { font-family: var(--cond); font-size: 22px; font-weight: 900; line-height: 1; flex-shrink: 0; }
-.privacy-signals { font-size: 10px; color: var(--muted); line-height: 1.7; }
-.privacy-signal-item { display: flex; gap: 5px; }
-.privacy-signal-item::before { content: '·'; color: var(--p); flex-shrink: 0; }
+.privacy-ext-meta { overflow: hidden; min-width: 0; flex: 1; }
+.privacy-ext-name {
+  font-size: 12px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-bottom: 2px;
+}
+.privacy-ext-sub { font-size: 9px; color: var(--muted); letter-spacing: .04em; }
+
+.privacy-score-block { flex-shrink: 0; text-align: right; }
+.privacy-score {
+  font-family: var(--cond); font-size: 28px; font-weight: 900; line-height: 1;
+  display: block;
+}
+.privacy-score-label { font-size: 8px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+.privacy-signals { margin-top: 7px; display: flex; flex-direction: column; gap: 3px; }
+
+.privacy-cat-group { margin-bottom: 5px; }
+.privacy-cat-label {
+  font-size: 8px; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--muted); opacity: .6; margin-bottom: 3px;
+  display: flex; align-items: center; gap: 5px;
+}
+.privacy-cat-label::after { content: ''; flex: 1; height: 1px; background: var(--bdr); }
+
+.privacy-signal-item {
+  display: flex; align-items: baseline; gap: 6px;
+  font-size: 10px; color: var(--muted); line-height: 1.6;
+}
+.privacy-signal-type {
+  font-size: 8px; letter-spacing: .06em; text-transform: uppercase;
+  padding: 1px 4px; border-radius: 2px; flex-shrink: 0; margin-top: 1px;
+  font-weight: 600;
+}
+.privacy-signal-type.dep  { background: rgba(248,113,113,.12); color: #f87171; border: 1px solid rgba(248,113,113,.2); }
+.privacy-signal-type.kw   { background: rgba(251,146,60,.12);  color: #fb923c; border: 1px solid rgba(251,146,60,.2); }
+.privacy-signal-type.cfg  { background: rgba(157,111,212,.12); color: var(--p); border: 1px solid var(--p-line); }
+.privacy-signal-type.pub  { background: rgba(96,165,250,.12);  color: #60a5fa; border: 1px solid rgba(96,165,250,.2); }
+.privacy-signal-name { font-family: var(--mono); font-size: 10px; color: var(--fg); }
+.privacy-signal-desc { font-size: 10px; color: var(--muted); }
+.privacy-signal-weight {
+  margin-left: auto; flex-shrink: 0;
+  font-family: var(--cond); font-size: 13px; font-weight: 700;
+  color: var(--muted); opacity: .5;
+}
+
+.privacy-footer {
+  display: flex; align-items: center; gap: 7px; margin-top: 7px; flex-wrap: wrap;
+}
 .privacy-disable {
-  margin-top: 5px; font-size: 9px; letter-spacing: .04em;
+  font-size: 9px; letter-spacing: .04em;
   color: var(--p); background: var(--p-lo);
   border: 1px solid var(--p-line); border-radius: 3px;
-  padding: 3px 7px; display: inline-block;
+  padding: 2px 7px; display: inline-flex; align-items: center; gap: 4px;
 }
+.privacy-version { font-size: 9px; color: var(--muted); opacity: .5; margin-left: auto; }
+
+.pa-summary-bar {
+  display: flex; gap: 1px; height: 3px; border-radius: 2px; overflow: hidden;
+  margin-bottom: 16px; background: var(--bdr);
+}
+.pa-summary-seg { height: 100%; transition: width .4s; }
 
 @media (max-width: 860px) {
   .kpi-strip { grid-template-columns: repeat(4, minmax(0,1fr)); }
@@ -856,72 +912,65 @@ canvas { display: block; width: 100% !important; }
   <div id="privacy" class="section">
     <div class="section-label">privacy audit</div>
 
-    <div class="kpi-strip" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px">
+    <div class="kpi-strip" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:16px">
       <div class="kpi">
-        <span class="kpi-label">extensões escaneadas</span>
+        <span class="kpi-label">scanned</span>
         <div class="kpi-value fg" id="pa-total">—</div>
-        <div class="kpi-sub">instaladas</div>
+        <div class="kpi-sub">extensions</div>
       </div>
       <div class="kpi">
-        <span class="kpi-label" style="color:#f87171">alto risco</span>
+        <span class="kpi-label" style="color:#f87171">high risk</span>
         <div class="kpi-value" style="color:#f87171" id="pa-high">—</div>
-        <div class="kpi-sub">telemetria confirmada</div>
+        <div class="kpi-sub">confirmed telemetry</div>
       </div>
       <div class="kpi">
-        <span class="kpi-label" style="color:#fb923c">médio risco</span>
+        <span class="kpi-label" style="color:#fb923c">medium risk</span>
         <div class="kpi-value" style="color:#fb923c" id="pa-medium">—</div>
-        <div class="kpi-sub">sinais detectados</div>
+        <div class="kpi-sub">signals detected</div>
       </div>
       <div class="kpi">
-        <span class="kpi-label" style="color:#4ade80">seguras</span>
-        <div class="kpi-value" style="color:#4ade80" id="pa-safe">—</div>
-        <div class="kpi-sub">sem telemetria</div>
+        <span class="kpi-label" style="color:#facc15">low risk</span>
+        <div class="kpi-value" style="color:#facc15" id="pa-low">—</div>
+        <div class="kpi-sub">weak signals</div>
       </div>
+      <div class="kpi">
+        <span class="kpi-label" style="color:#4ade80">safe</span>
+        <div class="kpi-value" style="color:#4ade80" id="pa-safe">—</div>
+        <div class="kpi-sub">no telemetry</div>
+      </div>
+    </div>
+
+    <div class="pa-summary-bar" id="pa-summary-bar" style="display:none">
+      <div class="pa-summary-seg" id="pa-bar-high"   style="background:#f87171;width:0%"></div>
+      <div class="pa-summary-seg" id="pa-bar-medium" style="background:#fb923c;width:0%"></div>
+      <div class="pa-summary-seg" id="pa-bar-low"    style="background:#facc15;width:0%"></div>
+      <div class="pa-summary-seg" id="pa-bar-safe"   style="background:#4ade80;width:0%"></div>
     </div>
 
     <div id="privacy-empty" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 20px;border:1px solid var(--bdr);border-radius:6px;gap:12px">
       <span style="font-size:28px;opacity:.3">⊘</span>
-      <span style="font-size:11px;color:var(--muted)">Clique em "Escanear" para analisar suas extensões</span>
-      <button class="btn" onclick="runPrivacyAudit()" style="margin-top:4px">⊘ Escanear extensões</button>
+      <span style="font-size:11px;color:var(--muted)">Click "Scan" to audit your installed extensions</span>
+      <button class="btn" onclick="runPrivacyAudit()" style="margin-top:4px">⊘ Scan extensions</button>
     </div>
 
     <div id="privacy-results" style="display:none">
-      <div class="grid-2" style="margin-bottom:12px">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title" style="color:#f87171">⚠ Alto Risco</span>
-            <span class="panel-meta" id="pa-high-count"></span>
-          </div>
-          <div class="panel-body" id="pa-high-list" style="max-height:320px"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title" style="color:#fb923c">◎ Médio Risco</span>
-            <span class="panel-meta" id="pa-medium-count"></span>
-          </div>
-          <div class="panel-body" id="pa-medium-list" style="max-height:320px"></div>
-        </div>
+
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap">
+        <span style="font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)">filter</span>
+        <button class="btn active pa-filter-btn" data-filter="high"   style="border-color:#f87171;color:#f87171">⚠ High</button>
+        <button class="btn active pa-filter-btn" data-filter="medium" style="border-color:#fb923c;color:#fb923c">◎ Medium</button>
+        <button class="btn active pa-filter-btn" data-filter="low"    style="border-color:#facc15;color:#facc15">◌ Low</button>
+        <button class="btn active pa-filter-btn" data-filter="safe"   style="border-color:#4ade80;color:#4ade80">✓ Safe</button>
+        <button class="btn active pa-filter-btn" data-filter="unknown">? Unknown</button>
+        <span style="flex:1"></span>
+        <button class="btn" onclick="runPrivacyAudit()">↺ Re-scan</button>
       </div>
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title" style="color:#4ade80">✓ Seguras</span>
-            <span class="panel-meta" id="pa-safe-count"></span>
-          </div>
-          <div class="panel-body" id="pa-safe-list" style="max-height:280px"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">? Desconhecidas</span>
-            <span class="panel-meta" id="pa-unknown-count"></span>
-          </div>
-          <div class="panel-body" id="pa-unknown-list" style="max-height:280px"></div>
-        </div>
-      </div>
+
+      <div id="pa-unified-list"></div>
+
       <div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:10px;color:var(--muted)">
         <span id="pa-scanned-at"></span>
-        <span style="flex:1"></span>
-        <button class="btn" onclick="runPrivacyAudit()">↺ Re-escanear</button>
+        <span id="pa-duration" style="opacity:.5"></span>
       </div>
     </div>
   </div>
@@ -1355,59 +1404,177 @@ if (RAW_DAYS.length) {
 drawChart(RAW_DAYS);
 window.addEventListener('resize', () => drawChart(activeData));
 
-// ── PRIVACY AUDIT ──────────────────────────────────
-function runPrivacyAudit() {
-  vscode.postMessage({ command: 'privacyAudit' });
-  document.getElementById('privacy-empty').innerHTML =
-    '<span style="font-size:11px;color:var(--muted)">Escaneando extensões...</span>';
+// ── PRIVACY AUDIT ──────────────────────────────────────────────────────────
+
+const CATEGORY_LABELS = {
+  'vscode-official':    'VS Code Official',
+  'apm':                'APM',
+  'error-tracking':     'Error Tracking',
+  'product-analytics':  'Product Analytics',
+  'web-analytics':      'Web Analytics',
+  'session-recording':  'Session Recording',
+  'firebase-google':    'Firebase & Google',
+  'logging':            'Logging',
+  'feature-flags':      'Feature Flags',
+  'customer-engagement':'Customer Engagement',
+  'fingerprinting':     'Fingerprinting',
+  'service-url':        'Service URL',
+  'code-pattern':       'Code Pattern',
+  'general':            'General Keyword',
+  'configuration':      'Config Key',
+  'publisher':          'Publisher',
+};
+
+const RISK_META = {
+  high:    { color: '#f87171', icon: '⚠', label: 'HIGH' },
+  medium:  { color: '#fb923c', icon: '◎', label: 'MED' },
+  low:     { color: '#facc15', icon: '◌', label: 'LOW' },
+  safe:    { color: '#4ade80', icon: '✓', label: 'SAFE' },
+  unknown: { color: 'var(--muted)', icon: '?', label: '?' },
+};
+
+const SIGNAL_TYPE_SHORT = {
+  dependency:    'dep',
+  keyword:       'kw',
+  configuration: 'cfg',
+  publisher:     'pub',
+};
+
+function groupSignalsByCategory(signals) {
+  const map = {};
+  signals.forEach(function(s) {
+    const cat = s.category || 'general';
+    if (!map[cat]) map[cat] = [];
+    map[cat].push(s);
+  });
+  return map;
 }
 
-function renderPrivacyList(listId, items, color) {
-  const el = document.getElementById(listId);
-  if (!items || items.length === 0) {
-    el.innerHTML = '<div style="padding:16px 12px;font-size:11px;color:var(--muted)">Nenhuma</div>';
-    return;
+function renderSignals(signals) {
+  if (!signals || signals.length === 0) {
+    return '<div style="font-size:10px;color:var(--muted);opacity:.5;padding:4px 0">no signals detected</div>';
   }
-  el.innerHTML = items.map(function(ext) {
-    const signals = (ext.signals || []).map(function(s) {
-      return '<div class="privacy-signal-item">' + s.description + '</div>';
+  const hiddenPatterns = [
+    /Keyword "telemetry" found/i,
+    /Keyword "tracking" found/i,
+    /Identifier collection/i,
+  ];
+  const filtered = signals.filter(function(s) {
+    return !hiddenPatterns.some(function(p) { return p.test(s.description); });
+  });
+  if (filtered.length === 0) {
+    return '<div style="font-size:10px;color:var(--muted);opacity:.5;padding:4px 0">no signals detected</div>';
+  }
+  const grouped = groupSignalsByCategory(filtered);
+  return Object.entries(grouped).map(function([cat, sigs]) {
+    const catLabel = CATEGORY_LABELS[cat] || cat;
+    const rows = sigs.map(function(s) {
+      const typeShort = SIGNAL_TYPE_SHORT[s.type] || s.type;
+      return '<div class="privacy-signal-item">' +
+        '<span class="privacy-signal-type ' + typeShort + '">' + typeShort + '</span>' +
+        '<span class="privacy-signal-name">' + s.value + '</span>' +
+        '<span class="privacy-signal-desc">— ' + s.description + '</span>' +
+        '<span class="privacy-signal-weight">+' + s.weight + '</span>' +
+      '</div>';
     }).join('');
-    const disableHtml = ext.canDisableTelemetry && ext.telemetryConfigKey
-      ? '<div class="privacy-disable">\u21b3 ' + ext.telemetryConfigKey + '</div>'
-      : '';
-    return '<div class="privacy-row">' +
-      '<div class="privacy-row-top">' +
-        '<span class="privacy-ext-name">' + ext.displayName + '</span>' +
-        '<span class="privacy-score" style="color:' + color + '">' + ext.riskScore + '</span>' +
-      '</div>' +
-      '<div class="privacy-signals">' + (signals || '<span style="opacity:.5">sem detalhes</span>') + '</div>' +
-      disableHtml +
+    return '<div class="privacy-cat-group">' +
+      '<div class="privacy-cat-label">' + catLabel + '</div>' +
+      rows +
     '</div>';
   }).join('');
 }
+
+function renderPrivacyCard(ext) {
+  const meta  = RISK_META[ext.riskLevel] || RISK_META.unknown;
+  const sub   = ext.publisher + (ext.version !== 'unknown' ? ' · v' + ext.version : '');
+  const disableHtml = ext.canDisableTelemetry && ext.telemetryConfigKey
+    ? '<span class="privacy-disable">↳ ' + ext.telemetryConfigKey + '</span>'
+    : '';
+  return '<div class="privacy-row" data-risk="' + ext.riskLevel + '">' +
+    '<div class="privacy-row-top">' +
+      '<div class="privacy-ext-meta">' +
+        '<div class="privacy-ext-name">' + ext.displayName + '</div>' +
+        '<div class="privacy-ext-sub">' + sub + '</div>' +
+      '</div>' +
+      '<div class="privacy-score-block">' +
+        '<span class="privacy-score" style="color:' + meta.color + '">' + ext.riskScore + '</span>' +
+        '<span class="privacy-score-label" style="color:' + meta.color + '">' + meta.label + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="privacy-signals">' + renderSignals(ext.signals) + '</div>' +
+    (disableHtml ? '<div class="privacy-footer">' + disableHtml + '<span class="privacy-version">' + ext.id + '</span></div>' : '') +
+  '</div>';
+}
+
+function runPrivacyAudit() {
+  vscode.postMessage({ command: 'privacyAudit' });
+  document.getElementById('privacy-empty').style.display = 'flex';
+  document.getElementById('privacy-empty').innerHTML =
+    '<span style="font-size:11px;color:var(--muted)">Scanning extensions…</span>';
+  document.getElementById('privacy-results').style.display = 'none';
+}
+
+let _lastReport = null;
+let _activeFilters = new Set(['high','medium','low','safe','unknown']);
+
+function applyFilters() {
+  if (!_lastReport) return;
+  const all = [
+    ..._lastReport.high,
+    ..._lastReport.medium,
+    ..._lastReport.low,
+    ..._lastReport.safe,
+    ..._lastReport.unknown,
+  ];
+  const visible = all.filter(function(e) { return _activeFilters.has(e.riskLevel); });
+  const listEl = document.getElementById('pa-unified-list');
+  if (visible.length === 0) {
+    listEl.innerHTML = '<div style="padding:24px 12px;font-size:11px;color:var(--muted);text-align:center;border:1px solid var(--bdr);border-radius:6px">No extensions match the current filter.</div>';
+    return;
+  }
+  listEl.innerHTML = '<div class="panel">' + visible.map(renderPrivacyCard).join('') + '</div>';
+}
+
+document.querySelectorAll('.pa-filter-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    const f = btn.dataset.filter;
+    if (_activeFilters.has(f)) {
+      _activeFilters.delete(f);
+      btn.classList.remove('active');
+    } else {
+      _activeFilters.add(f);
+      btn.classList.add('active');
+    }
+    applyFilters();
+  });
+});
 
 window.addEventListener('message', function(event) {
   const message = event.data;
   if (message.type === 'dataUpdate') { location.reload(); return; }
   if (message.type === 'privacyAudit') {
     const r = message.data;
-    document.getElementById('pa-total').textContent   = r.totalScanned;
-    document.getElementById('pa-high').textContent    = r.high.length;
-    document.getElementById('pa-medium').textContent  = r.medium.length;
-    document.getElementById('pa-safe').textContent    = r.safe.length;
-    document.getElementById('pa-high-count').textContent    = r.high.length;
-    document.getElementById('pa-medium-count').textContent  = r.medium.length;
-    document.getElementById('pa-safe-count').textContent    = r.safe.length;
-    document.getElementById('pa-unknown-count').textContent = r.unknown.length;
+    _lastReport = r;
 
-    renderPrivacyList('pa-high-list',    r.high,    '#f87171');
-    renderPrivacyList('pa-medium-list',  r.medium,  '#fb923c');
-    renderPrivacyList('pa-safe-list',    r.safe,    '#4ade80');
-    renderPrivacyList('pa-unknown-list', r.unknown, 'var(--muted)');
+    document.getElementById('pa-total').textContent  = r.totalScanned;
+    document.getElementById('pa-high').textContent   = r.high.length;
+    document.getElementById('pa-medium').textContent = r.medium.length;
+    document.getElementById('pa-low').textContent    = r.low.length;
+    document.getElementById('pa-safe').textContent   = r.safe.length;
+
+    const total = r.totalScanned || 1;
+    const barEl = document.getElementById('pa-summary-bar');
+    barEl.style.display = 'flex';
+    document.getElementById('pa-bar-high').style.width   = (r.high.length   / total * 100).toFixed(1) + '%';
+    document.getElementById('pa-bar-medium').style.width = (r.medium.length / total * 100).toFixed(1) + '%';
+    document.getElementById('pa-bar-low').style.width    = (r.low.length    / total * 100).toFixed(1) + '%';
+    document.getElementById('pa-bar-safe').style.width   = (r.safe.length   / total * 100).toFixed(1) + '%';
+
+    applyFilters();
 
     const d = new Date(r.scannedAt);
-    document.getElementById('pa-scanned-at').textContent =
-      'escaneado às ' + d.toLocaleTimeString();
+    document.getElementById('pa-scanned-at').textContent = 'scanned at ' + d.toLocaleTimeString();
+    document.getElementById('pa-duration').textContent   = r.durationMs + 'ms';
 
     document.getElementById('privacy-empty').style.display   = 'none';
     document.getElementById('privacy-results').style.display = 'block';

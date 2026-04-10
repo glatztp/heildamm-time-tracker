@@ -4,6 +4,7 @@ import * as path from "path";
 import {
   TELEMETRY_DEPENDENCIES,
   TELEMETRY_KEYWORDS,
+  TELEMETRY_CONFIG_PATTERNS,
   TRUSTED_PUBLISHERS,
   HIGH_RISK_PUBLISHERS,
 } from "./privacy-database";
@@ -15,6 +16,7 @@ export interface DetectedSignal {
   value: string;
   description: string;
   weight: number;
+  category?: string;
 }
 
 export interface ExtensionAuditResult {
@@ -122,6 +124,7 @@ export class PrivacyAuditService {
           value: dep,
           description: info.description,
           weight: info.weight,
+          category: info.category,
         });
         riskScore += info.weight;
       }
@@ -139,6 +142,7 @@ export class PrivacyAuditService {
             value: keyword.pattern.source,
             description: keyword.description,
             weight: keyword.weight,
+            category: keyword.category,
           });
           riskScore += keyword.weight;
         }
@@ -147,15 +151,19 @@ export class PrivacyAuditService {
 
     if (configProps) {
       for (const key of Object.keys(configProps)) {
-        if (/telemetry|analytics|tracking/i.test(key)) {
+        const matchesPattern = TELEMETRY_CONFIG_PATTERNS.some((pattern) =>
+          pattern.test(key),
+        );
+        if (matchesPattern) {
           hasTelemetryConfig = true;
           telemetryConfigKey = key;
           canDisableTelemetry = true;
           signals.push({
             type: "configuration",
             value: key,
-            description: `Configuração de telemetria encontrada: "${key}"`,
+            description: `Telemetry configuration key: "${key}"`,
             weight: 2,
+            category: "configuration",
           });
           riskScore += 2;
         }
@@ -172,8 +180,9 @@ export class PrivacyAuditService {
       signals.push({
         type: "publisher",
         value: publisher,
-        description: `Publisher corporativo com histórico de telemetria: ${publisher}`,
+        description: `Corporate publisher with telemetry history: ${publisher}`,
         weight: 3,
+        category: "publisher",
       });
       riskScore += 3;
     }
