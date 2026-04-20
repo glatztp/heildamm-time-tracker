@@ -1,7 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import { STORAGE_DIR_NAME, getLocalDateString } from "./constants";
-import { DailyStats, TimeEntry } from "./storage";
+import { DailyStats, TimeEntry } from "../storage/storage";
+import { getLocalDateString, STORAGE_DIR_NAME } from "../core/constants";
+
 
 export interface BackupMetadata {
   timestamp: number;

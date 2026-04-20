@@ -1,8 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import { STORAGE_DIR_NAME, getLocalDateString } from "./constants";
-import { BackupRecoveryService } from "./backup-recovery-service";
-import { EncryptionService } from "./crypto";
+import { BackupRecoveryService } from "../services/backup-recovery-service";
+import { EncryptionService } from "../crypto";
+import { getLocalDateString, STORAGE_DIR_NAME } from "../core/constants";
+
 
 export interface TimeEntry {
   timestamp: number;

@@ -1,6 +1,5 @@
 import { execSync } from "child_process";
-import * as path from "path";
-import { getLocalDateString } from "./constants";
+import { getLocalDateString } from "../core/constants";
 
 export interface GitCommit {
   hash: string;

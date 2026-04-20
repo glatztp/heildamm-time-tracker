@@ -1,6 +1,6 @@
-import { TimeEntry } from "./storage";
 import { ContextService } from "./context";
 import { MIN_SESSION_DURATION } from "./constants";
+import { TimeEntry } from "../storage/storage";
 
 export class TimeTracker {
   private lastActivityTime: number = Date.now();

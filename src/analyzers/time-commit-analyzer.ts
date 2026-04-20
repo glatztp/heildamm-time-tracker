@@ -1,6 +1,6 @@
-import { DailyStats, TimeEntry } from "./storage";
+import { getLocalDateString } from "../core/constants";
+import { DailyStats, TimeEntry } from "../storage/storage";
 import { GitAnalyzer, GitCommit } from "./git-analyzer";
-import { getLocalDateString } from "./constants";
 
 export interface TimeToCommitMetrics {
   commitHash: string;
