@@ -1,58 +1,70 @@
 {
   "name": "heildamm-time-tracker",
   "displayName": "Heildamm Time Tracker",
-  "description": "Track time spent on projects, with a dashboard and data export features.",
-  "version": "1.6.2",
+  "description": "Track time spent on projects, with dashboard, goals, streaks and data export.",
+  "version": "1.7.0",
   "publisher": "heildamm",
   "icon": "public/favicon.ico",
   "repository": {
     "type": "git",
-    "url": "https://github.com/glatztp/heildamm.git"
+    "url": "https://github.com/glatztp/heildamm-time-tracker.git"
   },
   "engines": {
     "vscode": "^1.80.0"
   },
   "activationEvents": [
     "onStartupFinished"
-  ],   
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
       {
         "command": "heildamm-time-tracker.show-stats",
-        "title": "Show All Stats"
+        "title": "Heildamm: Show All Stats"
       },
       {
         "command": "heildamm-time-tracker.show-today",
-        "title": "Show Today Stats"
+        "title": "Heildamm: Show Today Stats"
       },
       {
         "command": "heildamm-time-tracker.open-dashboard",
-        "title": "Open Dashboard"
+        "title": "Heildamm: Open Dashboard"
       },
       {
         "command": "heildamm-time-tracker.open-data-dir",
-        "title": "Open Data Directory"
+        "title": "Heildamm: Open Data Directory"
       },
       {
         "command": "heildamm-time-tracker.clear-data",
-        "title": "Clear All Data"
+        "title": "Heildamm: Clear All Data"
       },
       {
         "command": "heildamm-time-tracker.export-csv",
-        "title": "Export Data to CSV"
+        "title": "Heildamm: Export Data to CSV"
       },
       {
         "command": "heildamm-time-tracker.export-markdown",
-        "title": "Export Data to Markdown"
+        "title": "Heildamm: Export Data to Markdown"
       },
       {
         "command": "heildamm-time-tracker.toggle-statusbar",
-        "title": "Toggle Status Bar (Total/Project)"
+        "title": "Heildamm: Cycle Status Bar Mode"
       },
       {
         "command": "heildamm-time-tracker.archaeology-report",
-        "title": "Generate Software Archaeology Report"
+        "title": "Heildamm: Generate Software Archaeology Report"
+      },
+      {
+        "command": "heildamm-time-tracker.privacy-audit",
+        "title": "Heildamm: Run Privacy Audit"
+      },
+      {
+        "command": "heildamm-time-tracker.show-streak",
+        "title": "Heildamm: Show Coding Streak"
+      },
+      {
+        "command": "heildamm-time-tracker.set-daily-goal",
+        "title": "Heildamm: Set Daily Goal"
       }
     ],
     "configuration": {
@@ -63,7 +75,21 @@
           "default": 5,
           "minimum": 1,
           "maximum": 60,
-          "description": "Minutos de inatividade antes de pausar o rastreamento automático"
+          "description": "Minutos de inatividade antes de pausar o rastreamento automático."
+        },
+        "heildamm-time-tracker.dailyGoalMinutes": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "Meta diária de codagem em minutos. 0 = desativado. Aparece na status bar e dispara notificação ao atingir."
+        },
+        "heildamm-time-tracker.breakReminderMinutes": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 480,
+          "description": "Intervalo em minutos para lembrete de pausa. 0 = desativado. Recomendado: 50–90."
         }
       }
     }

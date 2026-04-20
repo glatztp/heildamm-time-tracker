@@ -1,4 +1,4 @@
-import { DailyStats, TimeEntry } from "./storage";
+import { DailyStats } from "../storage/storage";
 
 export interface FileStats {
   file: string;
