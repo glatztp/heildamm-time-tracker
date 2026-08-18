@@ -117,6 +117,19 @@ function updateStatusBar(): void {
   statusBar.show();
 }
 
+const DASHBOARD_INTRO_SEEN_KEY = "heildamm.dashboardIntroSeen";
+
+function openDashboard(extensionContext: vscode.ExtensionContext): void {
+  const seen = extensionContext.globalState.get<boolean>(
+    DASHBOARD_INTRO_SEEN_KEY,
+    false,
+  );
+  webviewPanel.show(extensionContext.extensionUri, !seen);
+  if (!seen) {
+    extensionContext.globalState.update(DASHBOARD_INTRO_SEEN_KEY, true);
+  }
+}
+
 function registerCommands(extensionContext: vscode.ExtensionContext): void {
   extensionContext.subscriptions.push(
     vscode.commands.registerCommand(Commands.SHOW_STATS, async () => {
@@ -199,7 +212,7 @@ function registerCommands(extensionContext: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       "heildamm-time-tracker.open-dashboard",
       async () => {
-        webviewPanel.show(extensionContext.extensionUri);
+        openDashboard(extensionContext);
       },
     ),
   );
@@ -294,7 +307,7 @@ function registerCommands(extensionContext: vscode.ExtensionContext): void {
   extensionContext.subscriptions.push(
     vscode.commands.registerCommand(Commands.PRIVACY_AUDIT, () => {
       const report = privacyAudit.run();
-      webviewPanel.show(extensionContext.extensionUri);
+      openDashboard(extensionContext);
       webviewPanel.notifyPrivacyAudit(report);
     }),
   );
