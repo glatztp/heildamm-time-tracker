@@ -5,3 +5,5 @@ dist/*.map
 .DS_Store
 .git
 .gitignore
+.claude
+.vscode
