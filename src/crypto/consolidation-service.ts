@@ -2,8 +2,8 @@ import * as fs from "fs";
 import * as path from "path";
 import * as zlib from "zlib";
 import * as util from "util";
-import { STORAGE_DIR_NAME, getLocalDateString } from "../constants";
-import { DailyStats, TimeEntry } from "../storage";
+import { STORAGE_DIR_NAME, getLocalDateString } from "../core/constants";
+import { DailyStats, TimeEntry } from "../storage/storage";
 
 const gzip = util.promisify(zlib.gzip);
 const gunzip = util.promisify(zlib.gunzip);

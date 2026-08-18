@@ -1,4 +1,5 @@
 import { DailyStats } from "../storage/storage";
+import { getLocalDateString } from "./constants";
 
 export interface FileStats {
   file: string;
@@ -14,6 +15,17 @@ export interface LanguageStats {
 export interface BranchStats {
   branch: string;
   duration: number;
+}
+
+export interface HourStats {
+  hour: number;
+  duration: number;
+}
+
+export interface WeekComparison {
+  thisWeek: number;
+  lastWeek: number;
+  deltaPercent: number | null;
 }
 
 export interface ProjectStats {
@@ -103,6 +115,49 @@ export class StatsService {
     });
 
     return Object.values(stats).sort((a, b) => b.duration - a.duration);
+  }
+
+  getHourBreakdown(allData: DailyStats[]): HourStats[] {
+    const totals = new Array(24).fill(0);
+
+    allData.forEach((day) => {
+      day.entries.forEach((entry) => {
+        const hour = new Date(entry.timestamp).getHours();
+        totals[hour] += entry.duration;
+      });
+    });
+
+    return totals.map((duration, hour) => ({ hour, duration }));
+  }
+
+  getWeekComparison(allData: DailyStats[]): WeekComparison {
+    const dayTotals = new Map<string, number>();
+    allData.forEach((day) => {
+      const total = day.entries.reduce((s, e) => s + e.duration, 0);
+      dayTotals.set(day.date, total);
+    });
+
+    const sumRange = (startOffset: number, endOffset: number): number => {
+      const today = new Date();
+      let sum = 0;
+      for (let i = startOffset; i <= endOffset; i++) {
+        const d = new Date(today);
+        d.setDate(d.getDate() - i);
+        sum += dayTotals.get(getLocalDateString(d)) || 0;
+      }
+      return sum;
+    };
+
+    const thisWeek = sumRange(0, 6);
+    const lastWeek = sumRange(7, 13);
+    const deltaPercent =
+      lastWeek > 0
+        ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100)
+        : thisWeek > 0
+          ? 100
+          : null;
+
+    return { thisWeek, lastWeek, deltaPercent };
   }
 
   getProjectBreakdown(allData: DailyStats[]): ProjectStats[] {

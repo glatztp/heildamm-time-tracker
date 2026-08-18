@@ -1,7 +1,10 @@
 import * as vscode from "vscode";
-import { StorageService, DailyStats } from "./storage";
-import { StatsService } from "./stats";
-import { PrivacyAuditReport, PrivacyAuditService } from "./privacy-audit";
+import * as fs from "fs";
+import { StorageService, DailyStats } from "../storage/storage";
+import { StatsService } from "../core/stats";
+import { PrivacyAuditReport, PrivacyAuditService } from "../privacy/privacy-audit";
+import { getLocalDateString } from "../core/constants";
+import { StreakService } from "../streak";
 
 interface DayStats {
   date: string;
@@ -12,11 +15,62 @@ interface DayStats {
   totalSeconds: number;
 }
 
+interface DashboardPayload {
+  total: { hours: number; minutes: number };
+  todayStats: {
+    hours: number;
+    minutes: number;
+    fileCount: number;
+    languageCount: number;
+  };
+  totalDays: number;
+  totalEntries: number;
+  totalSeconds: number;
+  avgHoursPerDay: number;
+  streak: number;
+  longestStreak: number;
+  busyDay: { date: string; hours: number } | null;
+  firstDate: string;
+  lastDate: string;
+  days: {
+    date: string;
+    label: string;
+    hours: number;
+    files: number;
+    totalSeconds: number;
+  }[];
+  topFiles: {
+    file: string;
+    language: string;
+    duration: number;
+    label: string;
+  }[];
+  languages: { language: string; duration: number; label: string }[];
+  projects: {
+    project: string;
+    duration: number;
+    fileCount: number;
+    label: string;
+  }[];
+  branches: { branch: string; duration: number; label: string }[];
+  weekdays: {
+    labelPt: string;
+    labelEn: string;
+    avgSeconds: number;
+    totalSeconds: number;
+    days: number;
+  }[];
+  months: { month: string; hours: number; label: string }[];
+  hours: { hour: number; duration: number }[];
+  weekComparison: { thisWeek: number; lastWeek: number; deltaPercent: number | null };
+}
+
 export class WebviewPanel {
   private panel: vscode.WebviewPanel | undefined;
   private storage: StorageService;
   private stats: StatsService;
   private privacyAudit: PrivacyAuditService;
+  private streakService = new StreakService();
 
   constructor(
     storage: StorageService,
@@ -28,9 +82,12 @@ export class WebviewPanel {
     this.privacyAudit = privacyAudit;
   }
 
-  notifyDataUpdate(): void {
-    if (!this.panel) return;
-
+  /**
+   * Single source of truth for everything the dashboard renders. Used both
+   * for the initial HTML paint and for live updates, so a running dashboard
+   * never drifts from what a fresh reload would show.
+   */
+  private buildDashboardPayload(): DashboardPayload {
     const allData = this.storage.getAllData();
     const todayData = this.storage.getTodayData();
 
@@ -38,24 +95,119 @@ export class WebviewPanel {
     const todayStats = this.stats.getTodayStats(todayData);
     const topFiles = this.stats.getTopFiles(allData, 30);
     const languages = this.stats.getLanguageBreakdown(allData);
+    const projects = this.stats.getProjectBreakdown(allData);
+    const branches = this.stats.getBranchBreakdown(allData);
+    const hourBreakdown = this.stats.getHourBreakdown(allData);
+    const weekComparison = this.stats.getWeekComparison(allData);
 
+    const dayStats = this.getDayStats(allData);
+    const totalDays = dayStats.length;
+    const totalSeconds = allData.reduce(
+      (s, d) => s + d.entries.reduce((ss, e) => ss + e.duration, 0),
+      0,
+    );
+    const totalEntries = allData.reduce((s, d) => s + d.entries.length, 0);
+    const avgHoursPerDay =
+      totalDays > 0 ? (total.hours + total.minutes / 60) / totalDays : 0;
+    const busyDay =
+      dayStats.length > 0
+        ? [...dayStats].sort((a, b) => b.totalSeconds - a.totalSeconds)[0]
+        : null;
+    const streakInfo = this.streakService.calculate(allData);
+    const streak = streakInfo.current;
+    const longestStreak = streakInfo.longest;
+
+    const weekdayTotals = [0, 0, 0, 0, 0, 0, 0];
+    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
+    dayStats.forEach((d) => {
+      const dow = new Date(d.date + "T00:00:00").getDay();
+      weekdayTotals[dow] += d.totalSeconds;
+      weekdayCounts[dow]++;
+    });
+
+    const monthMap: Record<string, number> = {};
+    dayStats.forEach((d) => {
+      const m = d.date.slice(0, 7);
+      monthMap[m] = (monthMap[m] || 0) + d.totalSeconds;
+    });
+    const monthData = Object.entries(monthMap).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+
+    const chartDays = [...dayStats].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+    );
+
+    return {
+      total,
+      todayStats,
+      totalDays,
+      totalEntries,
+      totalSeconds,
+      avgHoursPerDay,
+      streak,
+      longestStreak,
+      busyDay: busyDay ? { date: busyDay.date, hours: busyDay.hours } : null,
+      firstDate: chartDays.length > 0 ? chartDays[0].date : "—",
+      lastDate:
+        chartDays.length > 0 ? chartDays[chartDays.length - 1].date : "—",
+      days: chartDays.map((d) => ({
+        date: d.date,
+        label: d.day,
+        hours: +(d.hours + d.minutes / 60).toFixed(2),
+        files: d.files,
+        totalSeconds: d.totalSeconds,
+      })),
+      topFiles: topFiles.map((f) => ({
+        file: f.file,
+        language: f.language,
+        duration: f.duration,
+        label: this.stats.formatDuration(f.duration),
+      })),
+      languages: languages.map((l) => ({
+        language: l.language,
+        duration: l.duration,
+        label: this.stats.formatDuration(l.duration),
+      })),
+      projects: projects.map((p) => ({
+        project: p.project,
+        duration: p.duration,
+        fileCount: p.fileCount,
+        label: this.stats.formatDuration(p.duration),
+      })),
+      branches: branches.map((b) => ({
+        branch: b.branch,
+        duration: b.duration,
+        label: this.stats.formatDuration(b.duration),
+      })),
+      weekdays: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(
+        (labelPt, i) => ({
+          labelPt,
+          labelEn: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i],
+          avgSeconds:
+            weekdayCounts[i] > 0 ? weekdayTotals[i] / weekdayCounts[i] : 0,
+          totalSeconds: weekdayTotals[i],
+          days: weekdayCounts[i],
+        }),
+      ),
+      months: monthData.map(([month, secs]) => ({
+        month,
+        hours: +(secs / 3600).toFixed(1),
+        label: new Date(month + "-01").toLocaleDateString("en", {
+          month: "short",
+          year: "2-digit",
+        }),
+      })),
+      hours: hourBreakdown,
+      weekComparison,
+    };
+  }
+
+  notifyDataUpdate(): void {
+    if (!this.panel) return;
     this.panel.webview.postMessage({
       type: "dataUpdate",
-      data: {
-        total: { ...total },
-        todayStats: { ...todayStats },
-        topFiles: topFiles.map((f) => ({
-          file: f.file,
-          language: f.language,
-          duration: f.duration,
-          label: this.stats.formatDuration(f.duration),
-        })),
-        languages: languages.map((l) => ({
-          language: l.language,
-          duration: l.duration,
-          label: this.stats.formatDuration(l.duration),
-        })),
-      },
+      data: this.buildDashboardPayload(),
     });
   }
 
@@ -88,11 +240,28 @@ export class WebviewPanel {
         const report = this.privacyAudit.run();
         this.notifyPrivacyAudit(report);
       }
+      if (message.command === "exportWrappedImage") {
+        this.handleExportWrappedImage(message.dataUrl);
+      }
     });
 
     this.panel.onDidDispose(() => {
       this.panel = undefined;
     });
+  }
+
+  private async handleExportWrappedImage(dataUrl: string): Promise<void> {
+    const match = /^data:image\/png;base64,(.+)$/.exec(dataUrl || "");
+    if (!match) return;
+
+    const uri = await vscode.window.showSaveDialog({
+      filters: { Images: ["png"] },
+      defaultUri: vscode.Uri.file(`heildamm-wrapped-${getLocalDateString()}.png`),
+    });
+    if (!uri) return;
+
+    fs.writeFileSync(uri.fsPath, Buffer.from(match[1], "base64"));
+    vscode.window.showInformationMessage("Heildamm Wrapped saved.");
   }
 
   private handleExport(format: "csv" | "json"): void {
@@ -124,121 +293,23 @@ export class WebviewPanel {
   }
 
   private getHtmlContent(): string {
-    const allData = this.storage.getAllData();
-    const todayData = this.storage.getTodayData();
+    const payload = this.buildDashboardPayload();
+    const {
+      total,
+      todayStats,
+      totalDays,
+      totalEntries,
+      avgHoursPerDay,
+      busyDay,
+      streak,
+      firstDate,
+      lastDate,
+      languages,
+      projects,
+      branches,
+    } = payload;
 
-    const total = this.stats.calculateTotal(allData);
-    const todayStats = this.stats.getTodayStats(todayData);
-    const topFiles = this.stats.getTopFiles(allData, 30);
-    const languages = this.stats.getLanguageBreakdown(allData);
-    const projects = this.stats.getProjectBreakdown(allData);
-    const branches = this.stats.getBranchBreakdown(allData);
-
-    const dayStats = this.getDayStats(allData);
-    const totalDays = dayStats.length;
-    const totalSeconds = allData.reduce(
-      (s, d) => s + d.entries.reduce((ss, e) => ss + e.duration, 0),
-      0,
-    );
-    const totalEntries = allData.reduce((s, d) => s + d.entries.length, 0);
-    const avgHoursPerDay =
-      totalDays > 0 ? (total.hours + total.minutes / 60) / totalDays : 0;
-    const busyDay =
-      dayStats.length > 0
-        ? [...dayStats].sort((a, b) => b.totalSeconds - a.totalSeconds)[0]
-        : null;
-    const streak = this.getStreak(dayStats);
-
-    const weekdayTotals = [0, 0, 0, 0, 0, 0, 0];
-    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
-    dayStats.forEach((d) => {
-      const dow = new Date(d.date + "T00:00:00").getDay();
-      weekdayTotals[dow] += d.totalSeconds;
-      weekdayCounts[dow]++;
-    });
-
-    const monthMap: Record<string, number> = {};
-    dayStats.forEach((d) => {
-      const m = d.date.slice(0, 7);
-      monthMap[m] = (monthMap[m] || 0) + d.totalSeconds;
-    });
-    const monthData = Object.entries(monthMap).sort(([a], [b]) =>
-      a.localeCompare(b),
-    );
-
-    const chartDays = [...dayStats].sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-    );
-
-    const chartDataJson = JSON.stringify(
-      chartDays.map((d) => ({
-        date: d.date,
-        label: d.day,
-        hours: +(d.hours + d.minutes / 60).toFixed(2),
-        files: d.files,
-        totalSeconds: d.totalSeconds,
-      })),
-    );
-
-    const topFilesJson = JSON.stringify(
-      topFiles.map((f) => ({
-        file: f.file,
-        language: f.language,
-        duration: f.duration,
-        label: this.stats.formatDuration(f.duration),
-      })),
-    );
-
-    const languagesJson = JSON.stringify(
-      languages.map((l) => ({
-        language: l.language,
-        duration: l.duration,
-        label: this.stats.formatDuration(l.duration),
-      })),
-    );
-
-    const projectsJson = JSON.stringify(
-      projects.map((p) => ({
-        project: p.project,
-        duration: p.duration,
-        fileCount: p.fileCount,
-        label: this.stats.formatDuration(p.duration),
-      })),
-    );
-
-    const branchesJson = JSON.stringify(
-      branches.map((b) => ({
-        branch: b.branch,
-        duration: b.duration,
-        label: this.stats.formatDuration(b.duration),
-      })),
-    );
-
-    const weekdayJson = JSON.stringify(
-      ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((labelPt, i) => ({
-        labelPt,
-        labelEn: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i],
-        avgSeconds:
-          weekdayCounts[i] > 0 ? weekdayTotals[i] / weekdayCounts[i] : 0,
-        totalSeconds: weekdayTotals[i],
-        days: weekdayCounts[i],
-      })),
-    );
-
-    const monthDataJson = JSON.stringify(
-      monthData.map(([month, secs]) => ({
-        month,
-        hours: +(secs / 3600).toFixed(1),
-        label: new Date(month + "-01").toLocaleDateString("en", {
-          month: "short",
-          year: "2-digit",
-        }),
-      })),
-    );
-
-    const firstDate = chartDays.length > 0 ? chartDays[0].date : "—";
-    const lastDate =
-      chartDays.length > 0 ? chartDays[chartDays.length - 1].date : "—";
+    const initialDataJson = JSON.stringify(payload);
 
     return /* html */ `<!DOCTYPE html>
 <html lang="pt">
@@ -265,6 +336,7 @@ export class WebviewPanel {
   --cond:   'Barlow Condensed', sans-serif;
   --nav-w:  40px;
   --top-h:  44px;
+  --tab-h:  34px;
   --bot-h:  26px;
 }
 .en { display: none; }
@@ -327,8 +399,19 @@ body {
 .btn:hover  { border-color: var(--p); color: var(--p); background: var(--p-lo); }
 .btn.active { border-color: var(--p); color: var(--p); background: var(--p-mid); }
 
+.tabbar {
+  position: sticky; top: var(--top-h); z-index: 95;
+  background: var(--bg); border-bottom: 1px solid var(--bdr);
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 14px; height: var(--tab-h);
+}
+.tab-btn {
+  font-family: var(--cond); font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; font-size: 11px; padding: 4px 14px;
+}
+
 .sidenav {
-  position: fixed; left: 0; top: var(--top-h); bottom: 0; width: var(--nav-w);
+  position: fixed; left: 0; top: calc(var(--top-h) + var(--tab-h)); bottom: 0; width: var(--nav-w);
   border-right: 1px solid var(--bdr);
   display: flex; flex-direction: column; align-items: center;
   padding: 10px 0; gap: 2px; z-index: 90; background: var(--bg);
@@ -340,9 +423,12 @@ body {
   border: none; background: transparent; text-decoration: none;
 }
 .nav-item:hover, .nav-item.active { background: var(--p-mid); color: var(--p); }
+.nav-item.hidden { display: none; }
 .nav-divider { width: 18px; height: 1px; background: var(--bdr); margin: 3px 0; }
 
 .main { margin-left: var(--nav-w); padding: 18px 20px calc(var(--bot-h) + 18px); min-width: 0; overflow-x: hidden; }
+.tab-view { display: none; }
+.tab-view.active { display: block; }
 
 .section { margin-bottom: 28px; }
 .section-label {
@@ -352,6 +438,29 @@ body {
   display: flex; align-items: center; gap: 8px;
 }
 .section-label::after { content: ''; flex: 1; height: 1px; background: var(--bdr); }
+
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+  z-index: 200; display: none; align-items: center; justify-content: center;
+}
+.modal-overlay.open { display: flex; }
+.wrapped-card-wrap {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+#wrapped-canvas {
+  max-height: 78vh; width: auto; border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0,0,0,0.5);
+}
+.wrapped-actions { display: flex; gap: 8px; }
+
+.week-compare {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted); margin: -14px 0 24px 2px;
+}
+.week-compare .wc-delta { font-weight: 600; font-feature-settings: "tnum"; }
+.week-compare .wc-delta.up { color: #4ade80; }
+.week-compare .wc-delta.down { color: #f87171; }
+.week-compare .wc-delta.flat { color: var(--muted); }
 
 .kpi-strip {
   display: grid;
@@ -514,6 +623,16 @@ canvas { display: block; width: 100% !important; }
 .peak-value { font-family: var(--cond); font-size: 34px; font-weight: 900; color: var(--p); line-height: 1; }
 .peak-sub { font-size: 10px; color: var(--muted); margin-top: 3px; }
 
+.hour-wrap { padding: 14px 12px; }
+.hour-bars {
+  display: grid; grid-template-columns: repeat(24, minmax(0,1fr));
+  gap: 2px; align-items: flex-end; height: 56px;
+}
+.hr-bar { width: 100%; background: var(--accent); border-radius: 1px 1px 0 0; min-height: 2px; transition: opacity .15s; }
+.hr-bar:hover { opacity: .6; }
+.hour-ticks { display: grid; grid-template-columns: repeat(24, minmax(0,1fr)); gap: 2px; margin-top: 5px; }
+.hr-tick { font-size: 8px; color: var(--muted); text-align: center; }
+
 .cal-container { padding: 12px; overflow-x: auto; }
 .cal-month-labels { position: relative; height: 14px; font-size: 9px; color: var(--muted); margin-bottom: 4px; margin-left: 16px; }
 .cal-month-labels span { position: absolute; top: 0; letter-spacing: .04em; }
@@ -656,8 +775,9 @@ canvas { display: block; width: 100% !important; }
       <span class="pt">rastreador</span><span class="en">time tracker</span>
     </span>
   </div>
-  <div class="topbar-center">${firstDate} → ${lastDate}</div>
+  <div class="topbar-center" id="topbar-range">${firstDate} → ${lastDate}</div>
   <div class="topbar-actions">
+    <button class="btn" onclick="openWrapped()">✦ <span class="pt">Wrapped</span><span class="en">Wrapped</span></button>
     <button class="btn" onclick="exportData('csv')">↓ CSV</button>
     <button class="btn" onclick="exportData('json')">↓ JSON</button>
     <div class="lang-toggle" style="margin-left:4px">
@@ -667,78 +787,89 @@ canvas { display: block; width: 100% !important; }
   </div>
 </header>
 
+<div class="tabbar">
+  <button class="btn tab-btn active" id="tab-btn-metrics" onclick="setTab('metrics')">
+    <span class="pt">Métricas</span><span class="en">Metrics</span>
+  </button>
+  <button class="btn tab-btn" id="tab-btn-extensions" onclick="setTab('extensions')">
+    <span class="pt">Extensões</span><span class="en">Extensions</span>
+  </button>
+</div>
+
 <nav class="sidenav">
-  <a class="nav-item active" href="#overview" title="Overview">◈</a>
-  <a class="nav-item" href="#activity" title="Atividade / Activity">▦</a>
-  <div class="nav-divider"></div>
-  <a class="nav-item" href="#projects" title="Projetos / Projects">◧</a>
-  <a class="nav-item" href="#breakdown" title="Breakdown">≡</a>
-  <a class="nav-item" href="#heatmap" title="Heatmap">⊞</a>
-  <a class="nav-item" href="#monthly" title="Mensal / Monthly">◫</a>
-  <div class="nav-divider"></div>
-  <a class="nav-item" href="#privacy" title="Privacy Audit">⊘</a>
+  <a class="nav-item active" data-tab="metrics" href="#overview" title="Overview">◈</a>
+  <a class="nav-item" data-tab="metrics" href="#activity" title="Atividade / Activity">▦</a>
+  <div class="nav-divider" data-tab="metrics"></div>
+  <a class="nav-item" data-tab="metrics" href="#projects" title="Projetos / Projects">◧</a>
+  <a class="nav-item" data-tab="metrics" href="#breakdown" title="Breakdown">≡</a>
+  <a class="nav-item" data-tab="metrics" href="#heatmap" title="Heatmap">⊞</a>
+  <a class="nav-item" data-tab="metrics" href="#monthly" title="Mensal / Monthly">◫</a>
+  <a class="nav-item hidden" data-tab="extensions" href="#privacy" title="Privacy Audit">⊘</a>
 </nav>
 
 <main class="main">
+
+<div id="tab-view-metrics" class="tab-view active">
 
   <div id="overview">
     <div class="kpi-strip">
       <div class="kpi">
         <span class="kpi-label pt">Total codado</span>
         <span class="kpi-label en">Total coded</span>
-        <div class="kpi-value">${total.hours}<span class="kpi-unit"> h</span>&thinsp;${total.minutes}<span class="kpi-unit"> m</span></div>
+        <div class="kpi-value" id="kpi-total">${total.hours}<span class="kpi-unit"> h</span>&thinsp;${total.minutes}<span class="kpi-unit"> m</span></div>
         <div class="kpi-sub pt">em todas as sessões</div>
         <div class="kpi-sub en">across all sessions</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Hoje</span>
         <span class="kpi-label en">Today</span>
-        <div class="kpi-value fg">${todayStats.hours}<span class="kpi-unit"> h</span>&thinsp;${todayStats.minutes}<span class="kpi-unit"> m</span></div>
-        <div class="kpi-sub pt">${todayStats.fileCount} arquivos · ${todayStats.languageCount} lang</div>
-        <div class="kpi-sub en">${todayStats.fileCount} files · ${todayStats.languageCount} lang</div>
+        <div class="kpi-value fg" id="kpi-today">${todayStats.hours}<span class="kpi-unit"> h</span>&thinsp;${todayStats.minutes}<span class="kpi-unit"> m</span></div>
+        <div class="kpi-sub pt" id="kpi-today-sub-pt">${todayStats.fileCount} arquivos · ${todayStats.languageCount} lang</div>
+        <div class="kpi-sub en" id="kpi-today-sub-en">${todayStats.fileCount} files · ${todayStats.languageCount} lang</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Dias ativos</span>
         <span class="kpi-label en">Days active</span>
-        <div class="kpi-value">${totalDays}</div>
+        <div class="kpi-value" id="kpi-total-days">${totalDays}</div>
         <div class="kpi-sub pt">dias únicos</div>
         <div class="kpi-sub en">unique days</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Sequência</span>
         <span class="kpi-label en">Streak</span>
-        <div class="kpi-value">${streak}</div>
+        <div class="kpi-value" id="kpi-streak">${streak}</div>
         <div class="kpi-sub pt">dias seguidos</div>
         <div class="kpi-sub en">days running</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Média / dia</span>
         <span class="kpi-label en">Avg / day</span>
-        <div class="kpi-value fg">${Math.floor(avgHoursPerDay)}<span class="kpi-unit"> h</span></div>
-        <div class="kpi-sub pt">${Math.round((avgHoursPerDay % 1) * 60)}m nos dias ativos</div>
-        <div class="kpi-sub en">${Math.round((avgHoursPerDay % 1) * 60)}m on active days</div>
+        <div class="kpi-value fg" id="kpi-avg">${Math.floor(avgHoursPerDay)}<span class="kpi-unit"> h</span></div>
+        <div class="kpi-sub pt" id="kpi-avg-sub-pt">${Math.round((avgHoursPerDay % 1) * 60)}m nos dias ativos</div>
+        <div class="kpi-sub en" id="kpi-avg-sub-en">${Math.round((avgHoursPerDay % 1) * 60)}m on active days</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Dia pico</span>
         <span class="kpi-label en">Peak day</span>
-        <div class="kpi-value">${busyDay ? busyDay.hours : 0}<span class="kpi-unit"> h</span></div>
-        <div class="kpi-sub">${busyDay ? busyDay.date : "—"}</div>
+        <div class="kpi-value" id="kpi-peak">${busyDay ? busyDay.hours : 0}<span class="kpi-unit"> h</span></div>
+        <div class="kpi-sub" id="kpi-peak-sub">${busyDay ? busyDay.date : "—"}</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Sessões</span>
         <span class="kpi-label en">Sessions</span>
-        <div class="kpi-value fg">${totalEntries}</div>
+        <div class="kpi-value fg" id="kpi-sessions">${totalEntries}</div>
         <div class="kpi-sub pt">sessões de arquivo</div>
         <div class="kpi-sub en">file sessions</div>
       </div>
       <div class="kpi">
         <span class="kpi-label pt">Linguagens</span>
         <span class="kpi-label en">Languages</span>
-        <div class="kpi-value" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${languages.map((l) => l.language).join(", ")}</div>
-        <div class="kpi-sub pt">${languages.length} detectadas</div>
-        <div class="kpi-sub en">${languages.length} detected</div>
+        <div class="kpi-value" id="kpi-languages" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${languages.map((l) => l.language).join(", ")}</div>
+        <div class="kpi-sub pt" id="kpi-languages-sub-pt">${languages.length} detectadas</div>
+        <div class="kpi-sub en" id="kpi-languages-sub-en">${languages.length} detected</div>
       </div>
     </div>
+    <div class="week-compare" id="week-compare"></div>
   </div>
 
   <div id="activity" class="section">
@@ -831,6 +962,18 @@ canvas { display: block; width: 100% !important; }
         <div class="peak-day-block" id="peak-day"></div>
       </div>
     </div>
+
+    <div class="panel" style="margin-top:12px">
+      <div class="panel-header">
+        <span class="panel-title pt">Hora Mais Produtiva</span>
+        <span class="panel-title en">Most Productive Hour</span>
+        <span class="panel-meta" id="peak-hour-meta"></span>
+      </div>
+      <div class="hour-wrap">
+        <div class="hour-bars" id="hour-bars"></div>
+        <div class="hour-ticks" id="hour-ticks"></div>
+      </div>
+    </div>
   </div>
 
   <div id="heatmap" class="section">
@@ -909,6 +1052,10 @@ canvas { display: block; width: 100% !important; }
     </div>
   </div>
 
+</div>
+
+<div id="tab-view-extensions" class="tab-view">
+
   <div id="privacy" class="section">
     <div class="section-label">privacy audit</div>
 
@@ -975,30 +1122,47 @@ canvas { display: block; width: 100% !important; }
     </div>
   </div>
 
+</div>
+
 </main>
 
 <footer class="footer">
   <span>
     <span class="status-dot"></span>
-    ${totalDays} <span class="pt">dias</span><span class="en">days</span> ·
-    ${totalEntries} <span class="pt">sessões</span><span class="en">sessions</span> ·
-    ${projects.length} <span class="pt">projetos</span><span class="en">projects</span> ·
-    ${languages.length} <span class="pt">linguagens</span><span class="en">languages</span>
+    <span id="footer-days">${totalDays}</span> <span class="pt">dias</span><span class="en">days</span> ·
+    <span id="footer-sessions">${totalEntries}</span> <span class="pt">sessões</span><span class="en">sessions</span> ·
+    <span id="footer-projects">${projects.length}</span> <span class="pt">projetos</span><span class="en">projects</span> ·
+    <span id="footer-languages">${languages.length}</span> <span class="pt">linguagens</span><span class="en">languages</span>
   </span>
   <span id="footer-clock"></span>
 </footer>
 
 <div class="tooltip" id="tt"></div>
 
+<div class="modal-overlay" id="wrapped-overlay">
+  <div class="wrapped-card-wrap">
+    <canvas id="wrapped-canvas"></canvas>
+    <div class="wrapped-actions">
+      <button class="btn" onclick="downloadWrapped()">↓ <span class="pt">Baixar PNG</span><span class="en">Download PNG</span></button>
+      <button class="btn" onclick="closeWrapped()"><span class="pt">Fechar</span><span class="en">Close</span></button>
+    </div>
+  </div>
+</div>
+
 <script>
-const RAW_DAYS   = ${chartDataJson};
-const TOP_FILES  = ${topFilesJson};
-const LANGUAGES  = ${languagesJson};
-const PROJECTS   = ${projectsJson};
-const BRANCHES   = ${branchesJson};
-const WEEKDAYS   = ${weekdayJson};
-const MONTH_DATA = ${monthDataJson};
-const TOTAL_SECS = ${totalSeconds};
+const INITIAL = ${initialDataJson};
+
+let RAW_DAYS   = INITIAL.days;
+let TOP_FILES  = INITIAL.topFiles;
+let LANGUAGES  = INITIAL.languages;
+let PROJECTS   = INITIAL.projects;
+let BRANCHES   = INITIAL.branches;
+let WEEKDAYS   = INITIAL.weekdays;
+let MONTH_DATA = INITIAL.months;
+let TOTAL_SECS = INITIAL.totalSeconds;
+let HOURS      = INITIAL.hours;
+let WEEK_CMP   = INITIAL.weekComparison;
+let SUMMARY    = INITIAL;
 
 const DAYS_PT = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const DAYS_EN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -1009,6 +1173,16 @@ document.getElementById('footer-clock').textContent = new Date().toLocaleTimeStr
 const vscode = acquireVsCodeApi();
 function exportData(f) { vscode.postMessage({ command: 'export', format: f }); }
 
+function setTab(tab) {
+  document.getElementById('tab-view-metrics').classList.toggle('active', tab === 'metrics');
+  document.getElementById('tab-view-extensions').classList.toggle('active', tab === 'extensions');
+  document.getElementById('tab-btn-metrics').classList.toggle('active', tab === 'metrics');
+  document.getElementById('tab-btn-extensions').classList.toggle('active', tab === 'extensions');
+  document.querySelectorAll('[data-tab]').forEach(el => {
+    el.classList.toggle('hidden', el.dataset.tab !== tab);
+  });
+}
+
 function setLang(lang) {
   LANG = lang;
   document.body.className = 'lang-' + lang;
@@ -1016,6 +1190,8 @@ function setLang(lang) {
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
   renderWeekdays();
   renderPeakDay();
+  renderHours();
+  renderWeekCompare();
   renderTopDays();
   updateCalMeta();
   redrawChartSummary();
@@ -1042,7 +1218,7 @@ function showTip(e, html) {
 }
 function hideTip() { tt.classList.remove('on'); }
 
-(function () {
+function renderProjects() {
   const maxD = Math.max(...PROJECTS.map(p => p.duration), 1);
   document.getElementById('proj-count').textContent = PROJECTS.length;
   document.getElementById('proj-list').innerHTML = PROJECTS.map((p, i) => {
@@ -1064,9 +1240,10 @@ function hideTip() { tt.classList.remove('on'); }
       '</div>' +
     '</div>';
   }).join('');
-})();
+}
+renderProjects();
 
-(function () {
+function renderBranches() {
   const maxD = Math.max(...BRANCHES.map(b => b.duration), 1);
   document.getElementById('branch-count').textContent = BRANCHES.length;
   document.getElementById('branch-list').innerHTML = BRANCHES.map((b, i) => {
@@ -1084,9 +1261,10 @@ function hideTip() { tt.classList.remove('on'); }
       '<div class="file-right"><div class="file-time">' + b.label + '</div></div>' +
     '</div>';
   }).join('');
-})();
+}
+renderBranches();
 
-(function () {
+function renderFiles() {
   const maxD = Math.max(...TOP_FILES.map(f => f.duration), 1);
   document.getElementById('files-count').textContent = TOP_FILES.length;
   document.getElementById('files-list').innerHTML = TOP_FILES.map((f, i) => {
@@ -1108,9 +1286,10 @@ function hideTip() { tt.classList.remove('on'); }
       '</div>' +
     '</div>';
   }).join('');
-})();
+}
+renderFiles();
 
-(function () {
+function renderLanguages() {
   const tot = LANGUAGES.reduce((s, l) => s + l.duration, 0);
   document.getElementById('lang-count').textContent = LANGUAGES.length;
   document.getElementById('lang-list').innerHTML = LANGUAGES.map(l => {
@@ -1124,7 +1303,8 @@ function hideTip() { tt.classList.remove('on'); }
       '<div class="lang-time">' + l.label + '</div>' +
     '</div>';
   }).join('');
-})();
+}
+renderLanguages();
 
 function renderWeekdays() {
   const maxAvg = Math.max(...WEEKDAYS.map(w => w.avgSeconds), 1);
@@ -1168,7 +1348,263 @@ function renderPeakDay() {
 }
 renderPeakDay();
 
-(function () {
+function renderHours() {
+  const maxD = Math.max(...HOURS.map(h => h.duration), 1);
+  const barsEl  = document.getElementById('hour-bars');
+  const ticksEl = document.getElementById('hour-ticks');
+  barsEl.innerHTML = ''; ticksEl.innerHTML = '';
+
+  HOURS.forEach(h => {
+    const height = Math.round(h.duration / maxD * 100);
+    const bar = document.createElement('div');
+    bar.className = 'hr-bar';
+    bar.style.height = Math.max(height, h.duration > 0 ? 3 : 0) + '%';
+    bar.addEventListener('mouseenter', e => {
+      showTip(e, '<div class="tooltip-date">' + String(h.hour).padStart(2, '0') + 'h</div><div class="tooltip-row">' + fmtSecs(h.duration) + '</div>');
+    });
+    bar.addEventListener('mouseleave', hideTip);
+    barsEl.appendChild(bar);
+
+    const tick = document.createElement('div');
+    tick.className = 'hr-tick';
+    tick.textContent = h.hour % 6 === 0 ? h.hour : '';
+    ticksEl.appendChild(tick);
+  });
+
+  const totalHourSecs = HOURS.reduce((s, h) => s + h.duration, 0);
+  if (totalHourSecs === 0) {
+    document.getElementById('peak-hour-meta').textContent = '';
+    return;
+  }
+  const best = HOURS.reduce((a, b) => b.duration > a.duration ? b : a, HOURS[0]);
+  const pct = Math.round(best.duration / totalHourSecs * 100);
+  const rangeLbl = String(best.hour).padStart(2, '0') + 'h–' + String((best.hour + 1) % 24).padStart(2, '0') + 'h';
+  const of = LANG === 'pt' ? 'do tempo total' : 'of total time';
+  document.getElementById('peak-hour-meta').textContent = rangeLbl + ' · ' + pct + '% ' + of;
+}
+renderHours();
+
+function renderWeekCompare() {
+  const el = document.getElementById('week-compare');
+  const thisWk = fmtSecs(WEEK_CMP.thisWeek);
+  const thisLbl = LANG === 'pt' ? 'esta semana' : 'this week';
+  if (WEEK_CMP.deltaPercent === null) {
+    el.innerHTML = thisWk + ' <span style="opacity:.6">' + thisLbl + '</span>';
+    return;
+  }
+  const up = WEEK_CMP.deltaPercent > 0;
+  const flat = WEEK_CMP.deltaPercent === 0;
+  const cls = flat ? 'flat' : (up ? 'up' : 'down');
+  const arrow = flat ? '·' : (up ? '▲' : '▼');
+  const vsLbl = LANG === 'pt' ? 'vs semana passada' : 'vs last week';
+  el.innerHTML = thisWk + ' <span style="opacity:.6">' + thisLbl + '</span> · ' +
+    '<span class="wc-delta ' + cls + '">' + arrow + ' ' + Math.abs(WEEK_CMP.deltaPercent) + '%</span> ' +
+    '<span style="opacity:.6">' + vsLbl + '</span>';
+}
+renderWeekCompare();
+
+function openWrapped() {
+  const ready = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+  ready.then(drawWrapped);
+  document.getElementById('wrapped-overlay').classList.add('open');
+}
+function closeWrapped() {
+  document.getElementById('wrapped-overlay').classList.remove('open');
+}
+
+function roundedRectPath(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function setTracking(c, px) {
+  try { c.letterSpacing = px; } catch (e) { /* older webview runtime, ignore */ }
+}
+
+function drawGrain(c, W, H, seedBase) {
+  // Cheap tactile texture — sparse dots, not a full noise field (keeps
+  // toDataURL() fast and the PNG small).
+  c.save();
+  for (let i = 0; i < 900; i++) {
+    const x = (Math.sin(i * 12.9898 + seedBase) * 43758.5453 % 1 + 1) % 1 * W;
+    const y = (Math.sin(i * 78.233 + seedBase) * 12945.123 % 1 + 1) % 1 * H;
+    const a = 0.02 + ((i % 7) / 7) * 0.03;
+    c.fillStyle = 'rgba(255,255,255,' + a.toFixed(3) + ')';
+    c.fillRect(x, y, 1, 1);
+  }
+  c.restore();
+}
+
+function drawWrapped() {
+  const canvas = document.getElementById('wrapped-canvas');
+  const W = 880, H = 1180, R = 20;
+  const M = 56;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = Math.round(W * 0.58) + 'px';
+  canvas.style.height = Math.round(H * 0.58) + 'px';
+  const c = canvas.getContext('2d');
+  c.scale(dpr, dpr);
+  c.textBaseline = 'alphabetic';
+
+  const INK = '#0c0710';      // near-black base, flat (reduced palette)
+  const ACCENT = '#b98cec';   // single vibrant accent, used deliberately
+  const FG = '#f7f2fc';       // near-white foreground text
+  const MUTED = 'rgba(247,242,252,0.5)';
+  const COND = (w, s) => w + ' ' + s + "px 'Barlow Condensed', sans-serif";
+  const MONO = (w, s) => w + ' ' + s + "px 'IBM Plex Mono', monospace";
+
+  roundedRectPath(c, 0, 0, W, H, R);
+  c.clip();
+
+  // Flat, almost-solid backdrop — a hint of vertical falloff, no soft glows.
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#140a1e');
+  bg.addColorStop(1, INK);
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+  drawGrain(c, W, H, SUMMARY.totalEntries || 1);
+
+  const isPt = LANG === 'pt';
+  const totalHours = Math.floor(TOTAL_SECS / 3600);
+  const topLang = LANGUAGES[0] ? LANGUAGES[0].language : '—';
+  const topProject = PROJECTS[0] ? (PROJECTS[0].project.split(/[\\\\/]/).pop() || PROJECTS[0].project) : '—';
+  const peakHour = HOURS.reduce((a, b) => b.duration > a.duration ? b : a, HOURS[0]);
+  const peakHourLbl = String(peakHour.hour).padStart(2, '0') + 'h–' + String((peakHour.hour + 1) % 24).padStart(2, '0') + 'h';
+  const workDays = Math.max(1, Math.round(totalHours / 8));
+
+  // ── Header: wordmark + rotated "stamp" badge ─────────────────────────
+  c.textAlign = 'left';
+  c.fillStyle = FG;
+  c.font = COND('800', 30);
+  setTracking(c, '0.5px');
+  c.fillText('HEILDAMM', M, 78);
+  setTracking(c, '0px');
+
+  c.save();
+  c.translate(W - M - 76, 60);
+  c.rotate(-6 * Math.PI / 180);
+  c.fillStyle = ACCENT;
+  roundedRectPath(c, -78, -22, 156, 44, 6);
+  c.fill();
+  c.fillStyle = '#1a0f26';
+  c.font = MONO('700', 14);
+  setTracking(c, '2px');
+  c.textAlign = 'center';
+  c.fillText('WRAPPED ' + String(new Date().getFullYear()).slice(2), 2, 5);
+  setTracking(c, '0px');
+  c.restore();
+
+  // ── Hero: total hours — oversized, bleeding past the left margin ────
+  c.textAlign = 'left';
+  c.fillStyle = MUTED;
+  c.font = MONO('600', 14);
+  setTracking(c, '3px');
+  c.fillText((isPt ? 'TEMPO TOTAL CODANDO' : 'TOTAL TIME CODING'), M, 210);
+  setTracking(c, '0px');
+
+  c.fillStyle = FG;
+  const heroText = totalHours + 'h';
+  let heroSize = 210;
+  c.font = COND('800', heroSize);
+  while (c.measureText(heroText).width > W - M + 30 && heroSize > 90) {
+    heroSize -= 12;
+    c.font = COND('800', heroSize);
+  }
+  c.fillText(heroText, M - 6, 210 + heroSize * 0.9);
+
+  c.fillStyle = ACCENT;
+  c.font = MONO('600', 15);
+  const subLine = isPt
+    ? ('em ' + SUMMARY.totalDays + ' dias ativos  ·  ≈ ' + workDays + ' dias de trabalho de 8h')
+    : ('across ' + SUMMARY.totalDays + ' active days  ·  ≈ ' + workDays + ' 8h workdays');
+  c.fillText(subLine, M, 438);
+
+  c.strokeStyle = ACCENT;
+  c.lineWidth = 3;
+  c.beginPath(); c.moveTo(M, 468); c.lineTo(M + 64, 468); c.stroke();
+
+  // ── 2x2 stat grid — bold rules, no soft hairlines ────────────────────
+  const gridTop = 520;
+  const gridBottom = 936;
+  const colW = (W - M * 2) / 2;
+  const rowH = (gridBottom - gridTop) / 2;
+
+  const tiles = [
+    [isPt ? 'LINGUAGEM FAVORITA' : 'FAVORITE LANGUAGE', topLang],
+    [isPt ? 'PROJETO PRINCIPAL' : 'TOP PROJECT', topProject],
+    [isPt ? 'SEQUÊNCIA MAIS LONGA' : 'LONGEST STREAK', SUMMARY.longestStreak + (isPt ? ' dias' : ' days')],
+    [isPt ? 'HORA MAIS PRODUTIVA' : 'MOST PRODUCTIVE HOUR', peakHourLbl],
+  ];
+
+  c.strokeStyle = 'rgba(247,242,252,0.14)';
+  c.lineWidth = 1;
+  c.beginPath(); c.moveTo(W / 2, gridTop); c.lineTo(W / 2, gridBottom); c.stroke();
+  c.beginPath(); c.moveTo(M, gridTop + rowH); c.lineTo(W - M, gridTop + rowH); c.stroke();
+
+  tiles.forEach((tile, i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = M + col * colW;
+    const y = gridTop + row * rowH;
+    const padX = col === 0 ? 0 : 44;
+    const tx = x + padX;
+
+    c.fillStyle = ACCENT;
+    c.fillRect(tx, y, 28, 5);
+
+    c.textAlign = 'left';
+    c.fillStyle = MUTED;
+    c.font = MONO('700', 12);
+    setTracking(c, '1.5px');
+    c.fillText(tile[0], tx, y + 42);
+    setTracking(c, '0px');
+
+    c.fillStyle = FG;
+    c.font = COND('700', 42);
+    const val = String(tile[1]);
+    const maxW = colW - padX - 24;
+    let shown = val;
+    while (c.measureText(shown).width > maxW && shown.length > 3) {
+      shown = shown.slice(0, -2) + '…';
+    }
+    c.fillText(shown, tx, y + 92);
+  });
+
+  // ── Footer ────────────────────────────────────────────────────────────
+  c.strokeStyle = 'rgba(247,242,252,0.16)';
+  c.lineWidth = 1;
+  c.beginPath(); c.moveTo(M, H - 90); c.lineTo(W - M, H - 90); c.stroke();
+
+  c.textAlign = 'left';
+  c.fillStyle = MUTED;
+  c.font = MONO('400', 13);
+  c.fillText((SUMMARY.firstDate || '—') + ' → ' + (SUMMARY.lastDate || '—'), M, H - 54);
+
+  const tag = isPt ? '100% LOCAL · SEM NUVEM' : '100% LOCAL · NO CLOUD';
+  c.font = MONO('700', 12);
+  setTracking(c, '1.5px');
+  const tagW = c.measureText(tag).width + 28;
+  c.fillStyle = ACCENT;
+  roundedRectPath(c, W - M - tagW, H - 70, tagW, 30, 15);
+  c.fill();
+  c.fillStyle = '#1a0f26';
+  c.textAlign = 'center';
+  c.fillText(tag, W - M - tagW / 2 + 6, H - 50);
+  setTracking(c, '0px');
+}
+
+function downloadWrapped() {
+  const canvas = document.getElementById('wrapped-canvas');
+  vscode.postMessage({ command: 'exportWrappedImage', dataUrl: canvas.toDataURL('image/png') });
+}
+
+function renderMonthly() {
   const maxH = Math.max(...MONTH_DATA.map(m => m.hours), 1);
   document.getElementById('months-range').textContent =
     MONTH_DATA.length ? MONTH_DATA[0].label + ' → ' + MONTH_DATA[MONTH_DATA.length - 1].label : '';
@@ -1180,7 +1616,8 @@ renderPeakDay();
       '<span class="month-val">' + m.hours + 'h</span>' +
     '</div>';
   }).join('');
-})();
+}
+renderMonthly();
 
 function renderTopDays() {
   const sorted = [...RAW_DAYS].sort((a, b) => b.hours - a.hours).slice(0, 15);
@@ -1204,7 +1641,14 @@ function updateCalMeta() {
     LANG === 'pt' ? _calActiveDays + ' dias ativos' : _calActiveDays + ' active days';
 }
 
-(function () {
+function localDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+function renderHeatmap() {
   const dayMap = {};
   RAW_DAYS.forEach(d => { dayMap[d.date] = d.hours; });
   const vals = Object.values(dayMap).filter(v => v > 0);
@@ -1227,6 +1671,7 @@ function updateCalMeta() {
   const grid     = document.getElementById('cal-grid');
   const monthsEl = document.getElementById('cal-months');
   const wdEl     = document.getElementById('cal-wd-labels');
+  grid.innerHTML = ''; monthsEl.innerHTML = ''; wdEl.innerHTML = '';
 
   ['M', '', 'W', '', 'F', '', ''].forEach(l => {
     const s = document.createElement('span');
@@ -1247,7 +1692,7 @@ function updateCalMeta() {
     }
 
     for (let i = 0; i < 7; i++) {
-      const ds = d.toISOString().split('T')[0];
+      const ds = localDateStr(d);
       const h  = dayMap[ds] || 0;
       const cell = document.createElement('div');
       cell.className = 'cal-cell ' + lvl(h);
@@ -1265,7 +1710,8 @@ function updateCalMeta() {
     weekIdx++;
   }
   updateCalMeta();
-})();
+}
+renderHeatmap();
 
 function redrawChartSummary() {
   const el = document.getElementById('chart-summary');
@@ -1370,17 +1816,30 @@ canvas.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('mouseleave', hideTip);
 
+let _rangeMode = 'all';
+
+function applyActiveRangeFilter() {
+  if (_rangeMode === 'all') { activeData = RAW_DAYS; }
+  else if (_rangeMode === 'custom') {
+    const f = document.getElementById('date-from').value;
+    const t = document.getElementById('date-to').value;
+    activeData = (!f || !t) ? RAW_DAYS : RAW_DAYS.filter(d => {
+      const dt = new Date(d.date + 'T00:00:00');
+      return dt >= new Date(f + 'T00:00:00') && dt <= new Date(t + 'T23:59:59');
+    });
+  } else {
+    const cut = new Date(); cut.setDate(cut.getDate() - +_rangeMode);
+    activeData = RAW_DAYS.filter(d => new Date(d.date + 'T00:00:00') >= cut);
+  }
+  drawChart(activeData);
+}
+
 document.querySelectorAll('[data-range]').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('[data-range]').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    const r = btn.dataset.range;
-    if (r === 'all') { activeData = RAW_DAYS; }
-    else {
-      const cut = new Date(); cut.setDate(cut.getDate() - +r);
-      activeData = RAW_DAYS.filter(d => new Date(d.date + 'T00:00:00') >= cut);
-    }
-    drawChart(activeData);
+    _rangeMode = btn.dataset.range;
+    applyActiveRangeFilter();
   });
 });
 
@@ -1389,11 +1848,8 @@ document.getElementById('apply-range').addEventListener('click', () => {
   const t = document.getElementById('date-to').value;
   if (!f || !t) return;
   document.querySelectorAll('[data-range]').forEach(b => b.classList.remove('active'));
-  activeData = RAW_DAYS.filter(d => {
-    const dt = new Date(d.date + 'T00:00:00');
-    return dt >= new Date(f + 'T00:00:00') && dt <= new Date(t + 'T23:59:59');
-  });
-  drawChart(activeData);
+  _rangeMode = 'custom';
+  applyActiveRangeFilter();
 });
 
 if (RAW_DAYS.length) {
@@ -1549,9 +2005,62 @@ document.querySelectorAll('.pa-filter-btn').forEach(function(btn) {
   });
 });
 
+function applyData(d) {
+  SUMMARY    = d;
+  RAW_DAYS   = d.days;
+  TOP_FILES  = d.topFiles;
+  LANGUAGES  = d.languages;
+  PROJECTS   = d.projects;
+  BRANCHES   = d.branches;
+  WEEKDAYS   = d.weekdays;
+  MONTH_DATA = d.months;
+  TOTAL_SECS = d.totalSeconds;
+  HOURS      = d.hours;
+  WEEK_CMP   = d.weekComparison;
+
+  document.getElementById('kpi-total').innerHTML = d.total.hours + '<span class="kpi-unit"> h</span>&thinsp;' + d.total.minutes + '<span class="kpi-unit"> m</span>';
+  document.getElementById('kpi-today').innerHTML = d.todayStats.hours + '<span class="kpi-unit"> h</span>&thinsp;' + d.todayStats.minutes + '<span class="kpi-unit"> m</span>';
+  document.getElementById('kpi-today-sub-pt').textContent = d.todayStats.fileCount + ' arquivos · ' + d.todayStats.languageCount + ' lang';
+  document.getElementById('kpi-today-sub-en').textContent = d.todayStats.fileCount + ' files · ' + d.todayStats.languageCount + ' lang';
+  document.getElementById('kpi-total-days').textContent = d.totalDays;
+  document.getElementById('kpi-streak').textContent = d.streak;
+  document.getElementById('kpi-avg').innerHTML = Math.floor(d.avgHoursPerDay) + '<span class="kpi-unit"> h</span>';
+  document.getElementById('kpi-avg-sub-pt').textContent = Math.round((d.avgHoursPerDay % 1) * 60) + 'm nos dias ativos';
+  document.getElementById('kpi-avg-sub-en').textContent = Math.round((d.avgHoursPerDay % 1) * 60) + 'm on active days';
+  document.getElementById('kpi-peak').innerHTML = (d.busyDay ? d.busyDay.hours : 0) + '<span class="kpi-unit"> h</span>';
+  document.getElementById('kpi-peak-sub').textContent = d.busyDay ? d.busyDay.date : '—';
+  document.getElementById('kpi-sessions').textContent = d.totalEntries;
+  document.getElementById('kpi-languages').textContent = LANGUAGES.map(l => l.language).join(', ');
+  document.getElementById('kpi-languages-sub-pt').textContent = LANGUAGES.length + ' detectadas';
+  document.getElementById('kpi-languages-sub-en').textContent = LANGUAGES.length + ' detected';
+
+  document.getElementById('topbar-range').textContent = d.firstDate + ' → ' + d.lastDate;
+  document.getElementById('footer-days').textContent = d.totalDays;
+  document.getElementById('footer-sessions').textContent = d.totalEntries;
+  document.getElementById('footer-projects').textContent = PROJECTS.length;
+  document.getElementById('footer-languages').textContent = LANGUAGES.length;
+
+  renderProjects();
+  renderBranches();
+  renderFiles();
+  renderLanguages();
+  renderWeekdays();
+  renderPeakDay();
+  renderHours();
+  renderWeekCompare();
+  renderMonthly();
+  renderTopDays();
+  renderHeatmap();
+  if (RAW_DAYS.length) {
+    document.getElementById('date-from').value = RAW_DAYS[0].date;
+    document.getElementById('date-to').value = RAW_DAYS[RAW_DAYS.length - 1].date;
+  }
+  applyActiveRangeFilter();
+}
+
 window.addEventListener('message', function(event) {
   const message = event.data;
-  if (message.type === 'dataUpdate') { location.reload(); return; }
+  if (message.type === 'dataUpdate') { applyData(message.data); return; }
   if (message.type === 'privacyAudit') {
     const r = message.data;
     _lastReport = r;
@@ -1610,21 +2119,4 @@ window.addEventListener('message', function(event) {
     );
   }
 
-  private getStreak(dayStats: DayStats[]): number {
-    if (dayStats.length === 0) return 0;
-    let streak = 0;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    for (let i = 0; i < 3650; i++) {
-      const check = new Date(today);
-      check.setDate(check.getDate() - i);
-      const str = check.toISOString().split("T")[0];
-      if (dayStats.find((d) => d.date === str)) {
-        streak++;
-      } else if (i > 0) {
-        break;
-      }
-    }
-    return streak;
-  }
 }

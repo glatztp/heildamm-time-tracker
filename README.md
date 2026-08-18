@@ -1,28 +1,39 @@
 # Heildamm Time Tracker
 
-**Real-time VS Code activity tracking extension with unlimited local data storage**
+**A coding time tracker that never leaves your machine — no account, no cloud, no data limits.**
 
-Heildamm Time Tracker monitors your coding activity automatically, records time spent on each file, and integrates seamlessly with git-based project analysis. All data is stored locally without any external services or data limits.
+Heildamm Time Tracker monitors your coding activity automatically, records time spent per file/project/branch/language, and gives you a rich, real-time dashboard right inside VS Code. Unlike most time trackers in this space, **nothing is ever sent to a server**: every entry is written, encrypted, and read from your own disk.
 
 ---
 
-## Overview
+## Why Heildamm over WakaTime, Code Time, RescueTime, etc.
 
-Understanding how time is invested across projects and files is essential for productivity insights and project planning. Heildamm Time Tracker provides automatic, non-intrusive activity monitoring that respects your privacy while capturing valuable metrics.
+| | Heildamm | Typical cloud tracker |
+|---|---|---|
+| Account required | No | Usually yes |
+| Where your data lives | `~/.heildamm-time-tracker/`, encrypted at rest | Vendor's cloud |
+| Cost | Free, forever | Free tier + paid plans |
+| Audits *other* extensions for telemetry | **Yes** (unique to Heildamm) | No |
+| Correlates time with git commits | **Yes** (Software Archaeology) | Rarely |
+| Shareable "Wrapped" recap | Yes, generated locally as a PNG | Varies |
+
+### Two features you won't find anywhere else
+
+- **Privacy Audit** — Heildamm doesn't just protect your own data, it scans your *other installed VS Code extensions* for telemetry/analytics signals (known tracking dependencies, suspicious config keys, keywords, publisher reputation) and gives each one a risk score (`high` / `medium` / `low` / `safe`), plus a pointer to the setting that disables its telemetry when one exists.
+- **Software Archaeology Report** — correlates your tracked time with git commit history to show cost-per-commit, productivity score, and which commits took unexpectedly long. Turns raw time data into a forensic view of where effort actually went.
 
 ### Key Features
 
-- **Real-time Activity Tracking**: Automatic monitoring of file edits and focus
-- **Language Detection**: Records programming language for each session
-- **Branch Tracking**: Captures current git branch for each session
-- **Idle Detection**: Automatic pause after 5 minutes of inactivity (configurable)
-- **Local Storage**: All data stored in `~/.heildamm-time-tracker/` directory
-- **Daily JSON Files**: One file per day for easy management
-- **Git Integration**: Works seamlessly with git history analysis
-- **Status Bar Widget**: Quick access to today's statistics (toggle: total time vs. project time)
-- **Software Archaeology**: Correlate time investment with git commits to reveal effort per feature
-- **Export Formats**: CSV and Markdown exports for reporting and sharing
-- **Clean Architecture**: Modular design with separation of concerns
+- **Real-time Dashboard**: KPIs, daily activity chart, project/branch/language/file breakdowns, a GitHub-style contribution heatmap, monthly view, top days, an hour-of-day "most productive hour" chart, and a week-over-week comparison — all updating live as you code, with no page reloads or flicker
+- **Heildamm Wrapped**: a shareable, Spotify-Wrapped-style recap (total hours, favorite language, top project, longest streak, peak hour) exportable as a PNG, generated entirely on your machine
+- **Accurate Idle Detection**: won't count time while you're away from the keyboard, even if the window stays "focused" (screen locked, laptop lid closed without sleeping, etc.)
+- **Language, Project & Branch Tracking**: every session records language, git branch, and project automatically
+- **Daily Goals & Streaks**: set a daily coding goal with a notification on completion, and track your current/longest streak
+- **Break Reminders**: optional configurable reminder after N minutes of continuous coding
+- **Encrypted Local Storage**: AES-256-GCM at rest, automatic backup/recovery with integrity verification, and gzip consolidation of old data so files don't pile up forever
+- **Status Bar Widget**: quick glance at today's time (toggle: total vs. current project)
+- **Export Formats**: CSV, Markdown, and JSON exports for reporting and sharing
+- **Bilingual UI**: Portuguese/English toggle in the dashboard
 
 ---
 

@@ -11,6 +11,9 @@ import { PrivacyAuditService } from "../privacy/privacy-audit";
 import { TimeCommitAnalyzer } from "../analyzers/time-commit-analyzer";
 import { StorageService } from "../storage/storage";
 import { ExporterService } from "../services/exporter";
+import { GoalService } from "../goal";
+import { StreakService } from "../streak";
+import { BreakReminderService } from "../break";
 
 let tracker: TimeTracker;
 let storage: StorageService;
@@ -20,6 +23,9 @@ let exporter: ExporterService;
 let commitAnalyzer: TimeCommitAnalyzer;
 let webviewPanel: WebviewPanel;
 let privacyAudit: PrivacyAuditService;
+let goalService: GoalService;
+let streakService: StreakService;
+let breakReminder: BreakReminderService;
 let activeTimer: NodeJS.Timeout | null = null;
 let lockTimer: NodeJS.Timeout | null = null;
 let statusBar: vscode.StatusBarItem;
@@ -105,6 +111,7 @@ function updateStatusBar(): void {
     const minutes = Math.floor((projectTime % 3600) / 60);
     text = `${currentProject}: ${hours}h ${minutes}m`;
   }
+  text += goalService.getStatusBarSuffix();
 
   statusBar.text = isMainInstance ? text : `$(eye-closed) ${text}`;
   statusBar.show();
@@ -291,6 +298,59 @@ function registerCommands(extensionContext: vscode.ExtensionContext): void {
       webviewPanel.notifyPrivacyAudit(report);
     }),
   );
+
+  extensionContext.subscriptions.push(
+    vscode.commands.registerCommand(Commands.SHOW_STREAK, async () => {
+      const allData = storage.getAllData();
+      const info = streakService.calculate(allData);
+      const label = streakService.formatStreakLabel(info);
+
+      let message = `${label}\n\n`;
+      message += `Current streak: ${info.current} day(s)\n`;
+      message += `Longest streak: ${info.longest} day(s)\n\n`;
+      message += info.isAliveToday
+        ? "You've already coded today — keep it going!"
+        : info.current > 0
+          ? "Code today to keep your streak alive."
+          : "No active streak yet — start today!";
+
+      vscode.window.showInformationMessage(message);
+    }),
+  );
+
+  extensionContext.subscriptions.push(
+    vscode.commands.registerCommand(Commands.SET_DAILY_GOAL, async () => {
+      const current = goalService.getGoalMinutes();
+      const input = await vscode.window.showInputBox({
+        prompt: "Daily coding goal in minutes (0 disables it)",
+        value: String(current),
+        validateInput: (value) => {
+          const n = Number(value);
+          if (!Number.isFinite(n) || n < 0 || n > 1440) {
+            return "Enter a number between 0 and 1440";
+          }
+          return null;
+        },
+      });
+      if (input === undefined) return;
+
+      const minutes = Math.round(Number(input));
+      await vscode.workspace
+        .getConfiguration("heildamm-time-tracker")
+        .update(
+          "dailyGoalMinutes",
+          minutes,
+          vscode.ConfigurationTarget.Global,
+        );
+
+      vscode.window.showInformationMessage(
+        minutes > 0
+          ? `Daily goal set to ${minutes} minutes.`
+          : "Daily goal disabled.",
+      );
+      updateStatusBar();
+    }),
+  );
 }
 
 export function activate(extensionContext: vscode.ExtensionContext): void {
@@ -305,6 +365,8 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
 
   privacyAudit = new PrivacyAuditService();
   webviewPanel = new WebviewPanel(storage, stats, privacyAudit);
+  goalService = new GoalService(storage, stats);
+  streakService = new StreakService();
 
   const idleTimeMinutes =
     vscode.workspace
@@ -314,12 +376,16 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
   tracker = new TimeTracker(
     context,
     (entry) => {
+      const previousMinutes = goalService.getTodayMinutes();
       storage.saveEntry(entry);
       webviewPanel.notifyDataUpdate();
       updateStatusBar();
+      goalService.notifyIfJustReached(previousMinutes);
     },
     idleTimeMinutes * 60 * 1000,
   );
+
+  breakReminder = new BreakReminderService(() => tracker.getSessionDuration());
 
   storage.ensureDirectory();
 
@@ -330,6 +396,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     lockTimer = setInterval(refreshLock, 30000);
 
     startTracking();
+    breakReminder.start();
 
     extensionContext.subscriptions.push(
       vscode.window.onDidChangeWindowState((state) => {
@@ -362,6 +429,9 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
         vscode.window.showInformationMessage(
           `Idle time threshold updated to ${newIdleTime} minutes`,
         );
+      }
+      if (event.affectsConfiguration("heildamm-time-tracker.breakReminderMinutes")) {
+        breakReminder.refresh();
       }
     }),
   );
@@ -398,6 +468,7 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   stopTracking();
+  breakReminder?.stop();
 
   if (lockTimer) {
     clearInterval(lockTimer);

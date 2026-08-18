@@ -74,6 +74,9 @@ export class ContextService {
       }
 
       this.refreshBranchIfNeeded();
+    } else {
+      this.currentFile = "";
+      this.currentLanguage = "";
     }
   }
 

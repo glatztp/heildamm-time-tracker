@@ -8,6 +8,7 @@ export class TimeTracker {
   private context: ContextService;
   private onEntryRecorded: (entry: TimeEntry) => void;
   private idleThresholdMs: number = 5 * 60 * 1000;
+  private idle: boolean = false;
 
   constructor(
     context: ContextService,
@@ -21,18 +22,32 @@ export class TimeTracker {
     }
   }
 
+  /**
+   * Called periodically by the tracking timer to flush accumulated active
+   * time. This tick must never be mistaken for real user activity — only
+   * updateActivity() (driven by actual VS Code input events) is allowed to
+   * postpone idle detection. Otherwise a window that stays "focused" with
+   * nobody at the keyboard (PC left on overnight, screen locked, etc.)
+   * would keep resetting its own idle clock forever.
+   */
   recordActivity(): void {
     if (!this.context.isActive()) return;
 
     const now = Date.now();
-    const timeSinceLastActivity = now - this.lastActivityTime;
+    const idleFor = now - this.lastActivityTime;
 
-    if (timeSinceLastActivity > this.idleThresholdMs) {
-      this.sessionStartTime = now;
-      this.lastActivityTime = now;
+    if (idleFor > this.idleThresholdMs) {
+      if (!this.idle) {
+        this.flush(this.lastActivityTime);
+        this.idle = true;
+      }
       return;
     }
 
+    this.flush(now);
+  }
+
+  private flush(now: number): void {
     const duration = Math.round((now - this.sessionStartTime) / 1000);
     if (duration >= MIN_SESSION_DURATION) {
       const entry: TimeEntry = {
@@ -48,11 +63,15 @@ export class TimeTracker {
     }
 
     this.sessionStartTime = now;
-    this.lastActivityTime = now;
   }
 
   updateActivity(): void {
-    this.lastActivityTime = Date.now();
+    const now = Date.now();
+    if (this.idle) {
+      this.sessionStartTime = now;
+      this.idle = false;
+    }
+    this.lastActivityTime = now;
   }
 
   getSessionDuration(): number {

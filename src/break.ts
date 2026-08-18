@@ -2,22 +2,25 @@ import * as vscode from "vscode";
 
 export class BreakReminderService {
   private timer: NodeJS.Timeout | null = null;
-  private continuousStartTime: number = Date.now();
   private lastReminderTime: number = 0;
   private snoozedUntil: number = 0;
+  private getSessionSeconds: () => number;
+
+  /**
+   * Continuous coding duration is delegated to the tracker's own session
+   * clock (getSessionSeconds) instead of keeping a parallel timer here.
+   * The tracker already resets that clock correctly on real idle — a
+   * second, independent "since last activity" timer here would drift from
+   * it and re-introduce the same false-positive-while-away bug.
+   */
+  constructor(getSessionSeconds: () => number) {
+    this.getSessionSeconds = getSessionSeconds;
+  }
 
   start(): void {
-    this.continuousStartTime = Date.now();
     this.lastReminderTime = 0;
     this.snoozedUntil = 0;
     this.schedule();
-  }
-
-  onActivity(): void {}
-
-  onWindowBlur(): void {
-    this.continuousStartTime = Date.now();
-    this.lastReminderTime = 0;
   }
 
   private getIntervalMinutes(): number {
@@ -44,7 +47,7 @@ export class BreakReminderService {
 
     if (now < this.snoozedUntil) return;
 
-    const minutesCoding = (now - this.continuousStartTime) / 60_000;
+    const minutesCoding = this.getSessionSeconds() / 60;
     const minutesSinceLastReminder = this.lastReminderTime
       ? (now - this.lastReminderTime) / 60_000
       : Infinity;
@@ -66,13 +69,11 @@ export class BreakReminderService {
         "Ignore",
       )
       .then((choice) => {
-        if (choice === "Stoped") {
-          this.continuousStartTime = Date.now();
-          this.lastReminderTime = 0;
-        } else if (choice === "Snooze 15min") {
+        if (choice === "Snooze 15min") {
           this.snoozedUntil = Date.now() + 15 * 60_000;
         }
-        //does nothing, next reminder fires after intervalMinutes
+        // Otherwise (Stopped/Ignore/dismissed): lastReminderTime is already
+        // set above, so the next reminder waits a full interval either way.
       });
   }
 

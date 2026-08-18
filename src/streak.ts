@@ -1,4 +1,5 @@
 import { DailyStats } from "./storage/storage";
+import { getLocalDateString } from "./core/constants";
 
 export interface StreakInfo {
   current: number;
@@ -64,11 +65,13 @@ export class StreakService {
   }
 
   private todayISO(): string {
-    return new Date().toISOString().slice(0, 10);
+    return getLocalDateString();
   }
 
   private offsetDayISO(days: number): string {
-    return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return getLocalDateString(d);
   }
 
   private daysBetween(a: string, b: string): number {
